@@ -1,0 +1,2924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#FFD86B" />
+
+<!-- ===== SECURITY HARDENING =====
+     Strict CSP. The connect-src list is intentionally tiny — even if
+     code in this file got tampered with, the browser will refuse to
+     connect to ad networks, analytics, or payment processors
+     (Stripe, PayPal, Braintree, etc. all blocked at the browser level).
+     The Sheet CSV fetch is the only allowed connection, and it's
+     read-only public data. -->
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self';
+  script-src 'self' 'unsafe-inline';
+  style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
+  font-src 'self' https://fonts.gstatic.com data:;
+  img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com https://docs.google.com;
+  connect-src 'self' https://docs.google.com;
+  media-src 'none';
+  worker-src 'none';
+  frame-src 'none';
+  child-src 'none';
+  object-src 'none';
+  embed-src 'none';
+  base-uri 'self';
+  form-action 'none';
+  manifest-src 'self';
+" />
+<meta http-equiv="X-Content-Type-Options" content="nosniff" />
+<meta http-equiv="Referrer-Policy" content="no-referrer" />
+<meta http-equiv="Permissions-Policy" content="payment=(), geolocation=(), camera=(), microphone=(), usb=()" />
+<meta name="referrer" content="no-referrer" />
+<title>My Little Artist MK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Baloo+2:wght@700;800&display=swap" rel="stylesheet" />
+
+<style>
+/* =========================================================================
+   MY LITTLE ARTIST MK — A kids coloring app
+   ----------------------------------------------------------------------
+   Layers:  bgCanvas (white + uploaded image)
+            colorCanvas (where colors are painted)
+            outlineCanvas (extracted black lines, always on top)
+   Modes:   "fill" (tap-to-fill flood)  |  "brush" (finger draw)
+   ========================================================================= */
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+
+html, body {
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  overflow: hidden; overscroll-behavior: none;
+  font-family: 'Fredoka', system-ui, sans-serif;
+  background: #FFF6E0;
+  color: #2A2D43;
+  touch-action: none;
+}
+
+button { font-family: inherit; cursor: pointer; border: none; background: none; }
+
+/* ---------- ROTATE OVERLAY ---------- */
+#rotateOverlay {
+  position: fixed; inset: 0; z-index: 9999;
+  background: linear-gradient(135deg, #FFB7D5 0%, #B9E2FF 100%);
+  display: none; align-items: center; justify-content: center;
+  flex-direction: column; gap: 24px; padding: 40px;
+  text-align: center;
+}
+@media (orientation: portrait) {
+  #rotateOverlay { display: flex; }
+}
+.rotate-brand {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: 28px; color: #fff;
+  text-shadow: 0 3px 0 rgba(0,0,0,0.15);
+  margin-bottom: 8px;
+}
+.rotate-icon {
+  font-size: 96px;
+  animation: rotateHint 2s ease-in-out infinite;
+}
+@keyframes rotateHint {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(90deg); }
+}
+#rotateOverlay h1 {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: 36px; margin: 0; color: #fff;
+  text-shadow: 0 4px 0 rgba(0,0,0,0.1);
+}
+#rotateOverlay p {
+  font-size: 20px; margin: 0; color: #fff; font-weight: 600;
+  max-width: 360px;
+}
+
+/* ---------- SHARED SCREEN STYLES ---------- */
+.screen {
+  position: fixed; inset: 0; z-index: 50;
+  display: none;
+  align-items: center; justify-content: center;
+  flex-direction: column;
+  padding: 16px;
+  animation: fadeIn 0.4s ease;
+}
+.screen.active { display: flex; }
+@keyframes fadeIn {
+  from { opacity: 0; transform: scale(0.98); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* ---------- GENDER PICK SCREEN ---------- */
+#genderScreen {
+  background:
+    radial-gradient(circle at 20% 20%, #FFE5A0 0%, transparent 40%),
+    radial-gradient(circle at 80% 80%, #B5E8FF 0%, transparent 40%),
+    linear-gradient(135deg, #FFF1CF 0%, #FFE0EC 50%, #D4F1FF 100%);
+}
+#genderScreen::before {
+  content: ""; position: absolute; inset: 0;
+  background-image:
+    radial-gradient(circle at 10% 90%, #FFCDE5 8px, transparent 9px),
+    radial-gradient(circle at 90% 10%, #FFE49D 10px, transparent 11px),
+    radial-gradient(circle at 50% 50%, #C7F0FF 6px, transparent 7px);
+  background-size: 220px 220px, 280px 280px, 150px 150px;
+  opacity: 0.5; pointer-events: none;
+}
+/* ===== Admin gear icon (corner of gender screen) ===== */
+.admin-gear {
+  position: absolute;
+  top: 10px; right: 14px;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.7);
+  font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  z-index: 2;
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.admin-gear:active { transform: scale(0.92); opacity: 1; }
+
+/* ===== Admin modal ===== */
+.admin-modal {
+  position: fixed; inset: 0;
+  z-index: 200;
+  background: rgba(40, 30, 60, 0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+  animation: fadeIn 0.25s ease;
+}
+.admin-panel {
+  background: #fff;
+  border-radius: 22px;
+  padding: 20px;
+  width: min(640px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  color: #2A2D43;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+}
+.admin-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.admin-head h2 {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: 22px; margin: 0;
+}
+.admin-close {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: #F4F4FA;
+  font-size: 16px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.admin-close:active { background: #FFE1E1; }
+.admin-note {
+  font-size: 13px; color: #666;
+  background: #FFF6E0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  line-height: 1.5;
+}
+.admin-tabs {
+  display: flex; gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-tab {
+  flex: 1;
+  padding: 12px;
+  border-radius: 14px;
+  background: #F4F4FA;
+  font-size: 15px;
+  font-weight: 700;
+  border: 2px solid transparent;
+}
+.admin-tab.selected {
+  background: linear-gradient(160deg, #FFE5EE, #FFD0E0);
+  border-color: #FF6B9D;
+  box-shadow: 0 3px 0 #FFC9DE;
+}
+.admin-upload-row {
+  display: flex; align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.admin-upload-btn {
+  flex: 1;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #92E5A8, #6BC97D);
+  color: #fff;
+  font-size: 15px; font-weight: 700;
+  box-shadow: 0 4px 0 #4DA362;
+}
+.admin-upload-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #4DA362; }
+.admin-count {
+  font-size: 13px; font-weight: 700;
+  color: #888;
+  padding: 8px 14px;
+  background: #F4F4FA;
+  border-radius: 999px;
+}
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+.admin-grid-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 32px 10px;
+  color: #aaa;
+  font-size: 14px;
+  background: #FAFAFA;
+  border-radius: 12px;
+  border: 2px dashed #DDD;
+}
+.admin-card {
+  position: relative;
+  aspect-ratio: 1;
+  background: #fff;
+  border: 2px solid #F4F4FA;
+  border-radius: 12px;
+  padding: 4px;
+  overflow: hidden;
+}
+.admin-card img {
+  width: 100%; height: 100%;
+  object-fit: contain;
+}
+.admin-card-del {
+  position: absolute;
+  top: 4px; right: 4px;
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 71, 87, 0.95);
+  color: #fff;
+  font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+.admin-card-del:active { background: #D63E4F; }
+
+.brand-logo {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: clamp(28px, 5.5vh, 48px);
+  line-height: 1;
+  margin: 0 0 4px;
+  background: linear-gradient(135deg, #FF6B9D 0%, #FFA94D 50%, #A78BFA 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 4px 0 rgba(255,255,255,0.8));
+  z-index: 1;
+  text-align: center;
+}
+.brand-logo .star { -webkit-text-fill-color: initial; }
+.brand-sub {
+  font-family: 'Fredoka', sans-serif;
+  font-size: clamp(13px, 2.2vh, 18px);
+  color: #8E5BA8;
+  font-weight: 600;
+  letter-spacing: 1px;
+  margin: 0 0 18px;
+  z-index: 1;
+  text-transform: uppercase;
+}
+.gender-title {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: clamp(20px, 3.5vh, 28px);
+  color: #FF6B9D;
+  margin: 0 0 14px;
+  text-shadow: 0 3px 0 #FFD0E0;
+  z-index: 1;
+}
+.gender-choices {
+  display: flex; gap: 26px; z-index: 1;
+}
+.gender-card {
+  width: 38vh; max-width: 280px; min-width: 180px;
+  aspect-ratio: 1;
+  border-radius: 32px;
+  background: #fff;
+  box-shadow: 0 10px 0 rgba(0,0,0,0.08), 0 16px 30px rgba(0,0,0,0.12);
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 8px;
+  transition: transform 0.2s, box-shadow 0.2s;
+  padding: 12px;
+}
+.gender-card:active {
+  transform: translateY(4px);
+  box-shadow: 0 4px 0 rgba(0,0,0,0.08), 0 6px 15px rgba(0,0,0,0.12);
+}
+.gender-card.boy   { background: linear-gradient(160deg, #C2EAFF 0%, #8DD4FF 100%); }
+.gender-card.girl  { background: linear-gradient(160deg, #FFD6E7 0%, #FFB0CE 100%); }
+.gender-card svg { width: 80%; height: 80%; }
+.gender-card .lbl {
+  font-family: 'Baloo 2', sans-serif; font-size: 26px; color: #fff;
+  text-shadow: 0 3px 0 rgba(0,0,0,0.15);
+}
+
+/* ---------- ONBOARDING POPUPS ---------- */
+#onboardingScreen {
+  background: rgba(40, 30, 60, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.modal {
+  background: #fff; border-radius: 28px;
+  padding: 22px 26px;
+  width: min(560px, 92vw);
+  box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+  position: relative;
+}
+.modal h2 {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: 24px; margin: 0 0 16px; color: #2A2D43;
+  text-align: center;
+}
+.step-dots {
+  display: flex; gap: 8px; justify-content: center;
+  margin-bottom: 12px;
+}
+.step-dots span {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #E2E2EC; transition: all 0.3s;
+}
+.step-dots span.active { background: #FF6B9D; transform: scale(1.3); }
+.step-dots span.done { background: #6BC97D; }
+.choice-grid {
+  display: grid; gap: 12px;
+  grid-template-columns: 1fr 1fr;
+}
+.choice-grid.three { grid-template-columns: repeat(3, 1fr); }
+.choice {
+  border-radius: 20px; padding: 16px 10px;
+  background: #F4F4FA;
+  font-size: 17px; font-weight: 600;
+  color: #2A2D43;
+  display: flex; align-items: center; justify-content: center;
+  flex-direction: column; gap: 6px;
+  min-height: 78px;
+  border: 3px solid transparent;
+  transition: all 0.18s;
+}
+.choice:active { transform: scale(0.97); }
+.choice.selected {
+  background: #FFE5EE;
+  border-color: #FF6B9D;
+  box-shadow: 0 6px 0 #FFC9DE;
+}
+.choice .icn { font-size: 26px; }
+
+/* ---------- MAIN APP ---------- */
+#mainApp {
+  position: fixed; inset: 0;
+  display: none;
+  background: linear-gradient(135deg, #FFF1CF 0%, #FFE0EC 100%);
+}
+#mainApp.active { display: flex; }
+
+.canvas-area {
+  flex: 1;
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  padding: 8px;
+}
+.canvas-stack {
+  position: relative;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.15);
+  /* sized in JS to fit area */
+}
+.canvas-stack canvas {
+  position: absolute; top: 0; left: 0;
+  width: 100%; height: 100%;
+  touch-action: none;
+}
+
+/* ---------- TOOL PANEL ---------- */
+.tool-panel {
+  width: 120px;
+  background: rgba(255,255,255,0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: 28px 0 0 28px;
+  margin: 8px 0;
+  padding: 10px 8px;
+  display: flex; flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: -6px 0 20px rgba(0,0,0,0.08);
+  scrollbar-width: none;
+}
+.tool-panel::-webkit-scrollbar { display: none; }
+
+.panel-section {
+  display: flex; flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 2px dashed rgba(0,0,0,0.06);
+}
+.panel-section:last-child { border-bottom: none; }
+.panel-label {
+  font-size: 11px; font-weight: 700;
+  color: #888; text-align: center;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.color-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.swatch {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 3px 0 rgba(0,0,0,0.1), 0 4px 8px rgba(0,0,0,0.12);
+  transition: transform 0.15s;
+  position: relative;
+}
+.swatch:active { transform: scale(0.88); }
+.swatch.selected {
+  outline: 3px solid #FF6B9D;
+  outline-offset: 2px;
+  transform: scale(1.08);
+}
+.swatch.sparkle::after {
+  content: "✨";
+  position: absolute; top: -2px; right: -2px;
+  font-size: 14px;
+}
+
+.sticker-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.sticker {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.08), 0 3px 6px rgba(0,0,0,0.1);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 22px;
+  transition: transform 0.15s;
+  border: 2px solid transparent;
+}
+.sticker:active { transform: scale(0.85); }
+.sticker.selected {
+  border-color: #FF6B9D;
+  background: #FFE5EE;
+  transform: scale(1.05);
+  box-shadow: 0 3px 0 #FFC9DE;
+}
+
+/* ===== Brush types grid ===== */
+.brush-type-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+.brush-type {
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.08), 0 3px 6px rgba(0,0,0,0.1);
+  border: 2px solid transparent;
+  transition: all 0.15s;
+}
+.brush-type:active { transform: scale(0.88); }
+.brush-type.selected {
+  border-color: #FF6B9D;
+  background: linear-gradient(160deg, #FFE5EE, #FFD0E0);
+  transform: scale(1.05);
+  box-shadow: 0 3px 0 #FFC9DE;
+}
+
+/* ===== Size slider section ===== */
+.size-section { gap: 4px; }
+.size-preview {
+  display: flex; align-items: center; justify-content: center;
+  height: 54px;
+  position: relative;
+  background: linear-gradient(160deg, #FFF6E0, #FFE5EE);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.size-circle {
+  background: #2A2D43;
+  border-radius: 50%;
+  transition: width 0.12s ease-out, height 0.12s ease-out;
+  pointer-events: none;
+}
+.size-number {
+  position: absolute;
+  top: 4px; right: 6px;
+  font-size: 10px; font-weight: 700;
+  color: #FF6B9D;
+  background: rgba(255,255,255,0.9);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+.size-slider {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 10px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #FFC9DE, #FF6B9D);
+  outline: none;
+  cursor: pointer;
+}
+.size-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 26px; height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid #FF6B9D;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+}
+.size-slider::-moz-range-thumb {
+  width: 22px; height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  border: 4px solid #FF6B9D;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+}
+
+.brush-sizes {
+  display: flex; justify-content: space-around;
+  align-items: center;
+  padding: 4px 0;
+}
+.brush-size {
+  background: #2A2D43;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.brush-size.s1 { width: 8px;  height: 8px; }
+.brush-size.s2 { width: 14px; height: 14px; }
+.brush-size.s3 { width: 22px; height: 22px; }
+.brush-size.s4 { width: 32px; height: 32px; }
+.brush-size.selected {
+  background: #FF6B9D;
+  transform: scale(1.15);
+  box-shadow: 0 0 0 3px #FFD0E0;
+}
+
+.action-btn {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 26px;
+  background: #fff;
+  box-shadow: 0 4px 0 rgba(0,0,0,0.1), 0 6px 12px rgba(0,0,0,0.12);
+  transition: all 0.15s;
+}
+.action-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,0.1); }
+.action-btn.primary { background: linear-gradient(160deg, #FF8FB5 0%, #FF6B9D 100%); color: #fff; }
+.action-btn.warn    { background: linear-gradient(160deg, #FFB985 0%, #FF8C42 100%); color: #fff; }
+.action-btn.success { background: linear-gradient(160deg, #92E5A8 0%, #6BC97D 100%); color: #fff; }
+.action-btn.info    { background: linear-gradient(160deg, #9BD7FF 0%, #6BAEFF 100%); color: #fff; }
+.action-btn.selected {
+  outline: 3px solid #FF6B9D;
+  outline-offset: 2px;
+}
+.action-btn:disabled {
+  opacity: 0.4;
+  box-shadow: 0 2px 0 rgba(0,0,0,0.05);
+}
+
+.btn-row {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+}
+
+/* Toast notification */
+#toast {
+  position: fixed; top: 20px; left: 50%;
+  transform: translateX(-50%) translateY(-100px);
+  background: #2A2D43; color: #fff;
+  padding: 12px 24px; border-radius: 999px;
+  font-weight: 600; font-size: 15px;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.2);
+  transition: transform 0.3s; z-index: 1000;
+  pointer-events: none;
+}
+#toast.show { transform: translateX(-50%) translateY(0); }
+
+/* Hidden file input */
+#fileInput { display: none; }
+
+/* Sample-drawing grid inside upload popup */
+.sample-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 10px; margin-top: 12px;
+  max-height: 36vh; overflow-y: auto;
+}
+
+/* Category tab strip — horizontally scrolling */
+.cat-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 2px 8px;
+  margin: 0 -4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.cat-tabs::-webkit-scrollbar { display: none; }
+.cat-tab {
+  flex-shrink: 0;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  min-width: 64px;
+  border-radius: 14px;
+  background: #F4F4FA;
+  border: 2px solid transparent;
+  transition: all 0.15s;
+  cursor: pointer;
+}
+.cat-tab:active { transform: scale(0.95); }
+.cat-tab.selected {
+  background: linear-gradient(160deg, #FFE5EE, #FFD0E0);
+  border-color: #FF6B9D;
+  box-shadow: 0 3px 0 #FFC9DE;
+}
+.cat-tab-icon {
+  font-size: 22px;
+  line-height: 1;
+}
+.cat-tab-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #2A2D43;
+  white-space: nowrap;
+}
+.sample-card {
+  aspect-ratio: 1;
+  background: #fff; border-radius: 16px;
+  border: 3px solid #F4F4FA;
+  padding: 6px;
+  transition: all 0.15s;
+}
+.sample-card:active { transform: scale(0.94); }
+.sample-card svg { width: 100%; height: 100%; }
+.sample-card.selected { border-color: #FF6B9D; box-shadow: 0 4px 0 #FFC9DE; }
+
+.modal-actions {
+  display: flex; justify-content: center; gap: 10px;
+  margin-top: 14px;
+}
+.modal-actions button {
+  padding: 12px 22px; border-radius: 16px;
+  font-weight: 700; font-size: 15px;
+  background: linear-gradient(160deg, #FF8FB5 0%, #FF6B9D 100%);
+  color: #fff;
+  box-shadow: 0 4px 0 #D85688;
+}
+.modal-actions button:active { transform: translateY(2px); box-shadow: 0 2px 0 #D85688; }
+.modal-actions button.ghost {
+  background: #F4F4FA; color: #2A2D43; box-shadow: 0 4px 0 #DCDCE5;
+}
+.modal-actions button:disabled { opacity: 0.4; }
+
+/* Confetti */
+.confetti {
+  position: fixed; width: 8px; height: 12px;
+  pointer-events: none; z-index: 2000;
+  animation: confettiFall 1.4s ease-out forwards;
+}
+@keyframes confettiFall {
+  to { transform: translateY(110vh) rotate(720deg); opacity: 0; }
+}
+</style>
+</head>
+<body>
+
+<!-- ====== ROTATE OVERLAY (portrait warning) ====== -->
+<div id="rotateOverlay">
+  <div class="rotate-brand">🎨 My Little Artist <span style="color:#FFD86B">⭐</span> MK</div>
+  <div class="rotate-icon">📱</div>
+  <h1>Rotate your phone!</h1>
+  <p>My Little Artist MK works best in landscape mode. Turn your phone sideways to start coloring 🎨</p>
+</div>
+
+<!-- ====== GENDER PICK SCREEN ====== -->
+<div id="genderScreen" class="screen active">
+  <button id="adminGearBtn" class="admin-gear" aria-label="Admin">⚙️</button>
+  <h1 class="brand-logo">🎨 My Little Artist <span class="star">⭐</span> MK</h1>
+  <p class="brand-sub">Color · Sparkle · Create</p>
+  <h2 class="gender-title">Hi! Who's coloring today?</h2>
+  <div class="gender-choices">
+    <button class="gender-card boy" data-theme="boy" aria-label="Boy theme">
+      <!-- Boy cartoon face -->
+      <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <!-- Hair -->
+        <path d="M40 90 Q40 40 100 35 Q160 40 160 90 L155 70 Q140 60 120 65 Q100 55 80 65 Q60 60 45 70 Z" fill="#3A2E1F"/>
+        <!-- Face -->
+        <ellipse cx="100" cy="115" rx="58" ry="62" fill="#FFD9B5"/>
+        <!-- Ears -->
+        <ellipse cx="42" cy="120" rx="9" ry="14" fill="#FFD9B5"/>
+        <ellipse cx="158" cy="120" rx="9" ry="14" fill="#FFD9B5"/>
+        <!-- Eyes -->
+        <circle cx="78" cy="115" r="9" fill="#fff"/>
+        <circle cx="122" cy="115" r="9" fill="#fff"/>
+        <circle cx="80" cy="117" r="5" fill="#2A2D43"/>
+        <circle cx="124" cy="117" r="5" fill="#2A2D43"/>
+        <circle cx="82" cy="115" r="2" fill="#fff"/>
+        <circle cx="126" cy="115" r="2" fill="#fff"/>
+        <!-- Cheeks -->
+        <circle cx="68" cy="140" r="8" fill="#FFB0B0" opacity="0.7"/>
+        <circle cx="132" cy="140" r="8" fill="#FFB0B0" opacity="0.7"/>
+        <!-- Smile -->
+        <path d="M85 148 Q100 162 115 148" stroke="#2A2D43" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <!-- Eyebrows -->
+        <path d="M68 100 Q78 95 88 100" stroke="#3A2E1F" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <path d="M112 100 Q122 95 132 100" stroke="#3A2E1F" stroke-width="4" fill="none" stroke-linecap="round"/>
+      </svg>
+      <span class="lbl">Boy</span>
+    </button>
+    <button class="gender-card girl" data-theme="girl" aria-label="Girl theme">
+      <!-- Girl cartoon face -->
+      <svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <!-- Hair back -->
+        <ellipse cx="100" cy="115" rx="72" ry="75" fill="#6B3F1F"/>
+        <!-- Face -->
+        <ellipse cx="100" cy="115" rx="56" ry="60" fill="#FFD9B5"/>
+        <!-- Hair fringe -->
+        <path d="M44 88 Q60 50 100 48 Q140 50 156 88 Q150 80 130 82 Q115 65 100 70 Q85 65 70 82 Q50 80 44 88 Z" fill="#6B3F1F"/>
+        <!-- Bow -->
+        <path d="M140 60 Q150 50 158 58 Q160 68 150 70 Q160 72 158 82 Q150 90 140 80 Z" fill="#FF6B9D"/>
+        <circle cx="145" cy="70" r="4" fill="#fff"/>
+        <!-- Ears -->
+        <ellipse cx="44" cy="120" rx="8" ry="13" fill="#FFD9B5"/>
+        <ellipse cx="156" cy="120" rx="8" ry="13" fill="#FFD9B5"/>
+        <!-- Eyes -->
+        <circle cx="80" cy="115" r="10" fill="#fff"/>
+        <circle cx="120" cy="115" r="10" fill="#fff"/>
+        <circle cx="82" cy="117" r="6" fill="#2A2D43"/>
+        <circle cx="122" cy="117" r="6" fill="#2A2D43"/>
+        <circle cx="84" cy="115" r="2.5" fill="#fff"/>
+        <circle cx="124" cy="115" r="2.5" fill="#fff"/>
+        <!-- Lashes -->
+        <path d="M70 108 L74 104 M80 105 L82 100 M88 108 L92 104" stroke="#2A2D43" stroke-width="2" stroke-linecap="round"/>
+        <path d="M108 108 L112 104 M118 105 L120 100 M128 108 L132 104" stroke="#2A2D43" stroke-width="2" stroke-linecap="round"/>
+        <!-- Cheeks -->
+        <circle cx="68" cy="142" r="9" fill="#FFB0B0" opacity="0.7"/>
+        <circle cx="132" cy="142" r="9" fill="#FFB0B0" opacity="0.7"/>
+        <!-- Smile -->
+        <path d="M86 150 Q100 162 114 150" stroke="#2A2D43" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+      </svg>
+      <span class="lbl">Girl</span>
+    </button>
+  </div>
+</div>
+
+<!-- ====== ONBOARDING ====== -->
+<div id="onboardingScreen" class="screen">
+  <div class="modal">
+    <div class="step-dots">
+      <span></span><span></span><span></span><span></span>
+    </div>
+    <h2 id="onbTitle">Loading…</h2>
+    <div id="onbBody"></div>
+    <div class="modal-actions">
+      <button id="onbBack" class="ghost">← Back</button>
+      <button id="onbNext">Next →</button>
+    </div>
+  </div>
+</div>
+
+<!-- ====== MAIN APP ====== -->
+<div id="mainApp">
+  <div class="canvas-area">
+    <div class="canvas-stack" id="canvasStack">
+      <canvas id="bgCanvas"></canvas>
+      <canvas id="colorCanvas"></canvas>
+      <canvas id="outlineCanvas"></canvas>
+    </div>
+  </div>
+
+  <aside class="tool-panel" id="toolPanel">
+    <!-- Mode toggle -->
+    <div class="panel-section">
+      <div class="panel-label">Mode</div>
+      <div class="btn-row">
+        <button class="action-btn primary" id="modeFill" title="Tap to fill">🪣</button>
+        <button class="action-btn primary" id="modeBrush" title="Brush">🖌️</button>
+      </div>
+    </div>
+
+    <!-- Brush types -->
+    <div class="panel-section">
+      <div class="panel-label">Brush</div>
+      <div class="brush-type-grid" id="brushTypes"></div>
+    </div>
+
+    <!-- Colors -->
+    <div class="panel-section">
+      <div class="panel-label">Colors</div>
+      <div class="color-grid" id="basicColors"></div>
+    </div>
+
+    <!-- Gradients -->
+    <div class="panel-section">
+      <div class="panel-label">Gradient</div>
+      <div class="color-grid" id="gradientColors"></div>
+    </div>
+
+    <!-- Sparkles -->
+    <div class="panel-section">
+      <div class="panel-label">Sparkle</div>
+      <div class="color-grid" id="sparkleColors"></div>
+    </div>
+
+    <!-- Stickers -->
+    <div class="panel-section">
+      <div class="panel-label">Stickers</div>
+      <div class="sticker-grid" id="stickerGrid"></div>
+    </div>
+
+    <!-- Brush size — continuous slider -->
+    <div class="panel-section size-section">
+      <div class="panel-label">Size</div>
+      <div class="size-preview">
+        <div class="size-circle" id="sizeCircle"></div>
+        <div class="size-number" id="sizeNumber">24</div>
+      </div>
+      <input type="range" class="size-slider" id="brushSizeSlider"
+             min="2" max="120" step="1" value="24" aria-label="Brush size">
+    </div>
+
+    <!-- Actions -->
+    <div class="panel-section">
+      <button class="action-btn warn" id="eraserBtn" title="Eraser">🧽</button>
+      <div class="btn-row">
+        <button class="action-btn info" id="undoBtn" title="Undo">↩️</button>
+        <button class="action-btn info" id="redoBtn" title="Redo">↪️</button>
+      </div>
+      <button class="action-btn warn" id="clearBtn" title="Clear">🗑️</button>
+      <button class="action-btn success" id="uploadBtn" title="Upload">📤</button>
+      <button class="action-btn success" id="downloadBtn" title="Save">💾</button>
+    </div>
+  </aside>
+</div>
+
+<input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" />
+
+<!-- ====== ADMIN UPLOAD MODAL ====== -->
+<div id="adminModal" class="admin-modal" style="display:none">
+  <div class="admin-panel">
+    <div class="admin-head">
+      <h2>🔒 Parent / Admin Upload</h2>
+      <button class="admin-close" id="adminCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <p class="admin-note">
+      Add blank outline drawings here. They stay saved on this device.
+      Whatever your kid colors on top is <b>never</b> saved over the blank.
+    </p>
+
+    <div class="admin-tabs">
+      <button class="admin-tab selected" data-bucket="boy">👦 Boys</button>
+      <button class="admin-tab" data-bucket="girl">👧 Girls</button>
+    </div>
+
+    <div class="admin-upload-row">
+      <button class="admin-upload-btn" id="adminUploadBtn">
+        ➕ Add Blank Drawing
+      </button>
+      <span class="admin-count" id="adminCountLabel">0 saved</span>
+    </div>
+
+    <div class="admin-grid" id="adminGrid"></div>
+  </div>
+</div>
+
+<input type="file" id="adminFileInput" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" />
+
+<div id="toast"></div>
+
+<script>
+/* =========================================================================
+   MY LITTLE ARTIST MK — JavaScript
+   -------------------------------------------------------------------------
+   PRIVACY, ADS, PAYMENTS & SECURITY (HARD RULES — do not weaken):
+     • 100% FREE FOREVER. No purchases, no subscriptions, no in-app
+       payments, no premium tier, no "unlock" prompts, no coins/gems/
+       tokens, no paywalls. Every brush, color, sticker, sample drawing,
+       sound, and feature is available to every user, always.
+     • ZERO advertising. No ad networks, no banners, no interstitials,
+       no sponsored content, no affiliate links.
+     • ZERO tracking. No analytics, no telemetry, no fingerprinting.
+     • ZERO third-party scripts. Only Google Fonts CSS is loaded
+       (cosmetic only — the app works fine offline / without it).
+     • Strict Content-Security-Policy blocks any rogue script, iframe,
+       beacon, or external connection.
+     • File uploads are MIME-allowlisted (PNG/JPG/WebP/GIF only — no SVG,
+       since SVGs can carry script), size-capped at 8 MB, and verified to
+       start with `data:image/`.
+     • Admin URLs are restricted to a tiny allowlist of Google image hosts.
+       URLs are never injected as HTML — always built via DOM API.
+     • Admin CSV parser caps response size, row count, cell length, and
+       strips control chars + HTML metacharacters from every cell.
+     • localStorage data is validated on read (size cap, data-URL prefix
+       check) so a corrupted/forged entry can't poison the canvas.
+     • All drawings stay on the device. PNG export goes to the user's own
+       downloads folder. Nothing leaves the device.
+   This app is built for children. Keep it that way.
+   ========================================================================= */
+
+/* ---------- 1. SAMPLE DRAWINGS (inline SVG, themed) ---------- */
+/* These are simple black-line outlines that work well with flood fill.
+   Replace or extend via the admin Google Sheet (see SHEET_URL below). */
+
+const SAMPLE_SVG = {
+  butterfly: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="150" rx="10" ry="65"/><circle cx="200" cy="80" r="14"/><path d="M193 70 Q178 45 170 55"/><path d="M207 70 Q222 45 230 55"/><circle cx="172" cy="55" r="3" fill="black"/><circle cx="228" cy="55" r="3" fill="black"/><path d="M192 110 Q110 60 70 110 Q55 160 110 175 Q160 175 192 145 Z"/><path d="M208 110 Q290 60 330 110 Q345 160 290 175 Q240 175 208 145 Z"/><path d="M192 160 Q130 175 100 215 Q105 255 160 250 Q190 230 195 195 Z"/><path d="M208 160 Q270 175 300 215 Q295 255 240 250 Q210 230 205 195 Z"/><circle cx="140" cy="130" r="10"/><circle cx="260" cy="130" r="10"/><circle cx="140" cy="215" r="8"/><circle cx="260" cy="215" r="8"/></g></svg>`,
+
+  flower: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="130" r="26"/><circle cx="200" cy="80" r="32"/><circle cx="250" cy="130" r="32"/><circle cx="200" cy="180" r="32"/><circle cx="150" cy="130" r="32"/><line x1="200" y1="212" x2="200" y2="285"/><path d="M200 230 Q170 225 158 250 Q175 258 195 240"/><path d="M200 255 Q230 250 245 275 Q225 283 200 263"/></g></svg>`,
+
+  fish: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 150 Q120 80 220 90 Q300 100 320 150 Q300 200 220 210 Q120 220 80 150 Z"/><path d="M320 150 L370 110 L370 190 Z"/><circle cx="240" cy="135" r="10"/><circle cx="240" cy="135" r="4" fill="black"/><path d="M180 110 Q200 130 180 150"/><path d="M210 105 Q230 130 210 155"/><path d="M150 130 Q165 150 150 175"/><path d="M260 100 Q280 130 260 160"/><path d="M115 145 Q105 180 130 195"/></g></svg>`,
+
+  star: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 40 L230 120 L315 125 L248 175 L270 255 L200 210 L130 255 L152 175 L85 125 L170 120 Z"/><circle cx="180" cy="160" r="5"/><circle cx="220" cy="160" r="5"/><path d="M180 185 Q200 200 220 185"/></g></svg>`,
+
+  cat: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M120 130 L100 70 L160 95 Z"/><path d="M280 130 L300 70 L240 95 Z"/><ellipse cx="200" cy="170" rx="100" ry="85"/><circle cx="165" cy="160" r="9"/><circle cx="235" cy="160" r="9"/><circle cx="165" cy="160" r="3" fill="black"/><circle cx="235" cy="160" r="3" fill="black"/><path d="M195 195 L200 205 L205 195 Z" fill="black"/><path d="M200 205 L200 215"/><path d="M200 215 Q190 222 185 215"/><path d="M200 215 Q210 222 215 215"/><line x1="155" y1="200" x2="115" y2="195"/><line x1="155" y1="210" x2="115" y2="215"/><line x1="245" y1="200" x2="285" y2="195"/><line x1="245" y1="210" x2="285" y2="215"/></g></svg>`,
+
+  rocket: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 30 Q230 70 230 150 L230 230 L170 230 L170 150 Q170 70 200 30 Z"/><circle cx="200" cy="120" r="18"/><path d="M170 180 L130 220 L130 250 L170 230 Z"/><path d="M230 180 L270 220 L270 250 L230 230 Z"/><path d="M180 230 Q180 270 200 280 Q220 270 220 230"/><circle cx="185" cy="255" r="3"/><circle cx="215" cy="255" r="3"/></g></svg>`,
+
+  car: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 200 L50 160 Q50 140 80 130 L130 100 Q150 90 180 90 L260 90 Q290 95 320 130 L350 150 Q360 160 360 180 L360 200 Z"/><line x1="50" y1="200" x2="360" y2="200"/><circle cx="110" cy="210" r="28"/><circle cx="290" cy="210" r="28"/><circle cx="110" cy="210" r="12"/><circle cx="290" cy="210" r="12"/><path d="M130 130 L160 100 L200 100 L200 130 Z"/><path d="M210 100 L260 100 Q280 100 290 130 L210 130 Z"/><rect x="65" y="170" width="22" height="14" rx="3"/><rect x="325" y="170" width="22" height="14" rx="3"/></g></svg>`,
+
+  dino: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M100 220 Q90 180 110 150 Q130 110 180 100 Q220 95 260 110 Q290 90 310 100 Q300 120 290 130 Q310 150 310 180 Q310 215 280 230 L260 230 L255 250 L240 250 L240 230 L160 230 L155 250 L140 250 L140 230 L120 230 Q105 230 100 220 Z"/><circle cx="290" cy="120" r="4" fill="black"/><path d="M295 130 L305 130"/><path d="M150 130 L160 120 M170 130 L180 120 M190 130 L200 120 M210 130 L220 120 M230 130 L240 120"/><path d="M120 220 Q90 240 70 230"/></g></svg>`,
+
+  heart: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 250 Q120 200 90 140 Q70 90 110 70 Q150 55 200 100 Q250 55 290 70 Q330 90 310 140 Q280 200 200 250 Z"/><path d="M150 130 Q170 110 180 130"/><circle cx="175" cy="125" r="2" fill="black"/></g></svg>`,
+
+  crown: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M70 220 L60 100 L120 160 L160 80 L200 150 L240 80 L280 160 L340 100 L330 220 Z"/><line x1="70" y1="220" x2="330" y2="220"/><circle cx="60" cy="100" r="8"/><circle cx="160" cy="80" r="8"/><circle cx="240" cy="80" r="8"/><circle cx="340" cy="100" r="8"/><circle cx="200" cy="190" r="10"/><circle cx="130" cy="195" r="6"/><circle cx="270" cy="195" r="6"/></g></svg>`
+};
+
+/* ---------- THEMED DRAWING PACKS ----------
+   Original outline art organized into 12 kid-loved themes. Each pack
+   has 4+ drawings designed for tap-to-fill coloring (closed shapes). */
+
+const THEME_PACKS = {
+  snowprincess: {
+    name: 'Snow Princess', icon: '❄️',
+    gradient: ['#B5E8FF', '#E0F4FF'],
+    drawings: ['ice_castle', 'snow_princess', 'snowflake', 'reindeer', 'snowman', 'magic_wand']
+  },
+  princesses: {
+    name: 'Princesses', icon: '👑',
+    gradient: ['#FFD6E7', '#FFB0CE'],
+    drawings: ['princess', 'castle_tall', 'tiara', 'glass_slipper', 'royal_carriage', 'magic_wand']
+  },
+  heroes: {
+    name: 'Super Heroes', icon: '🦸',
+    gradient: ['#FF6B6B', '#FFB985'],
+    drawings: ['hero_cape', 'shield', 'lightning_bolt', 'mask', 'city_sky']
+  },
+  farm: {
+    name: 'Farm Friends', icon: '🐷',
+    gradient: ['#FFD1DC', '#FFEB99'],
+    drawings: ['piggy', 'sheep', 'cow', 'duck', 'barn', 'tractor']
+  },
+  puppy: {
+    name: 'Puppy Pals', icon: '🐶',
+    gradient: ['#A8D8FF', '#FFE49D'],
+    drawings: ['cute_puppy', 'bone', 'paw_print', 'doghouse', 'puppy_face']
+  },
+  popstar: {
+    name: 'Pop Stars', icon: '🎤',
+    gradient: ['#FF6B9D', '#A78BFA'],
+    drawings: ['microphone', 'stage_star', 'music_note', 'headphones', 'guitar']
+  },
+  rescue: {
+    name: 'Rescue Squad', icon: '🚓',
+    gradient: ['#FF8C42', '#FFD86B'],
+    drawings: ['fire_truck', 'police_car', 'helicopter', 'rescue_pup', 'siren']
+  },
+  unicorn: {
+    name: 'Unicorns', icon: '🦄',
+    gradient: ['#FFD6FF', '#C7F0FF'],
+    drawings: ['unicorn', 'rainbow_cloud', 'magic_star', 'unicorn_head', 'flower']
+  },
+  knights: {
+    name: 'Kings & Knights', icon: '🤴',
+    gradient: ['#FFD86B', '#FFA94D'],
+    drawings: ['crown', 'knight_sword', 'shield', 'castle_tall', 'dragon']
+  },
+  dinos: {
+    name: 'Dinosaurs', icon: '🦕',
+    gradient: ['#92E5A8', '#FFEB99'],
+    drawings: ['dino', 'trex', 'dino_egg', 'volcano', 'palm_tree']
+  },
+  mermaid: {
+    name: 'Mermaids', icon: '🧜‍♀️',
+    gradient: ['#4ECDC4', '#A78BFA'],
+    drawings: ['mermaid', 'seashell', 'starfish', 'fish', 'treasure_chest']
+  },
+  space: {
+    name: 'Space', icon: '🚀',
+    gradient: ['#5BAEFF', '#A78BFA'],
+    drawings: ['rocket', 'planet_rings', 'astronaut', 'alien', 'ufo', 'star']
+  }
+};
+
+/* New themed drawings — added to SAMPLE_SVG so they share the same flood-fill
+   pipeline. Each is a clean black-line outline on white. */
+const THEMED_SVG = {
+  // ===== SNOW PRINCESS =====
+  ice_castle: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 260 L80 160 L120 160 L120 110 L150 80 L180 110 L180 160 L220 160 L220 110 L250 80 L280 110 L280 160 L320 160 L320 260 Z"/><rect x="180" y="200" width="40" height="60"/><path d="M180 200 Q200 180 220 200"/><rect x="100" y="190" width="22" height="30"/><rect x="278" y="190" width="22" height="30"/><circle cx="150" cy="70" r="5"/><circle cx="250" cy="70" r="5"/><path d="M150 65 L150 50 M250 65 L250 50"/><path d="M40 270 L360 270"/><circle cx="60" cy="50" r="3"/><circle cx="340" cy="40" r="3"/><circle cx="200" cy="30" r="4"/><path d="M60 50 L55 45 M60 50 L65 45 M60 50 L55 55 M60 50 L65 55"/><path d="M340 40 L335 35 M340 40 L345 35 M340 40 L335 45 M340 40 L345 45"/></g></svg>`,
+  snow_princess: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="90" r="38"/><path d="M178 80 Q185 75 192 80 M208 80 Q215 75 222 80"/><circle cx="186" cy="90" r="3" fill="black"/><circle cx="214" cy="90" r="3" fill="black"/><path d="M190 105 Q200 112 210 105"/><path d="M162 60 L172 50 L182 60 L192 50 L200 60 L208 50 L218 60 L228 50 L238 60"/><path d="M160 100 Q140 130 145 170 Q150 195 175 200 L175 130"/><path d="M240 100 Q260 130 255 170 Q250 195 225 200 L225 130"/><path d="M170 128 L150 280 L250 280 L230 128 Z"/><path d="M170 200 L150 280 M230 200 L250 280"/><path d="M180 210 Q200 220 220 210"/></g></svg>`,
+  snowflake: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><line x1="200" y1="50" x2="200" y2="250"/><line x1="100" y1="150" x2="300" y2="150"/><line x1="130" y1="80" x2="270" y2="220"/><line x1="270" y1="80" x2="130" y2="220"/><path d="M200 50 L190 65 M200 50 L210 65"/><path d="M200 250 L190 235 M200 250 L210 235"/><path d="M100 150 L115 140 M100 150 L115 160"/><path d="M300 150 L285 140 M300 150 L285 160"/><path d="M130 80 L145 85 M130 80 L135 95"/><path d="M270 80 L255 85 M270 80 L265 95"/><path d="M270 220 L255 215 M270 220 L265 205"/><path d="M130 220 L145 215 M130 220 L135 205"/><circle cx="200" cy="150" r="20"/><circle cx="200" cy="150" r="8" fill="black"/></g></svg>`,
+  reindeer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="180" rx="55" ry="65"/><circle cx="200" cy="240" r="18"/><ellipse cx="160" cy="160" rx="14" ry="20"/><ellipse cx="240" cy="160" rx="14" ry="20"/><path d="M165 130 Q150 100 130 105 Q120 90 110 100 Q105 85 125 80 M165 130 Q180 110 175 90"/><path d="M235 130 Q250 100 270 105 Q280 90 290 100 Q295 85 275 80 M235 130 Q220 110 225 90"/><circle cx="180" cy="190" r="5" fill="black"/><circle cx="220" cy="190" r="5" fill="black"/><circle cx="200" cy="235" r="12" fill="black"/><path d="M180 260 Q200 270 220 260"/></g></svg>`,
+  snowman: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="90" r="40"/><circle cx="200" cy="170" r="55"/><circle cx="200" cy="255" r="35"/><circle cx="188" cy="85" r="4" fill="black"/><circle cx="212" cy="85" r="4" fill="black"/><path d="M198 95 L208 100 L198 105 Z" fill="black"/><path d="M185 115 Q200 122 215 115"/><circle cx="200" cy="155" r="4" fill="black"/><circle cx="200" cy="175" r="4" fill="black"/><circle cx="200" cy="195" r="4" fill="black"/><path d="M145 170 Q120 160 100 175 M150 175 Q135 195 110 200"/><path d="M255 170 Q280 160 300 175 M250 175 Q265 195 290 200"/><rect x="170" y="40" width="60" height="20"/><rect x="160" y="60" width="80" height="6"/></g></svg>`,
+  magic_wand: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><line x1="120" y1="250" x2="240" y2="100"/><path d="M240 60 L260 100 L300 100 L268 125 L280 165 L240 140 L200 165 L212 125 L180 100 L220 100 Z"/><circle cx="115" cy="255" r="8"/><circle cx="100" cy="200" r="3"/><circle cx="320" cy="50" r="3"/><circle cx="290" cy="180" r="3"/><circle cx="160" cy="170" r="3"/></g></svg>`,
+
+  // ===== PRINCESSES =====
+  princess: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="100" r="40"/><circle cx="188" cy="95" r="4" fill="black"/><circle cx="212" cy="95" r="4" fill="black"/><path d="M178 88 Q185 82 192 88 M208 88 Q215 82 222 88"/><circle cx="175" cy="115" r="5"/><circle cx="225" cy="115" r="5"/><path d="M190 122 Q200 130 210 122"/><path d="M170 75 L175 50 L185 65 L195 45 L205 60 L215 45 L225 65 L235 50 L240 75 Z"/><circle cx="185" cy="58" r="3"/><circle cx="200" cy="50" r="3"/><circle cx="215" cy="58" r="3"/><path d="M160 135 Q150 165 155 200 L155 280 L245 280 L245 200 Q250 165 240 135"/><path d="M155 280 Q200 270 245 280"/><path d="M170 200 L200 195 L230 200"/><path d="M180 230 Q200 240 220 230"/></g></svg>`,
+  castle_tall: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="100" y="160" width="200" height="120"/><path d="M100 160 L100 140 L115 140 L115 155 L130 155 L130 140 L145 140 L145 160"/><path d="M255 160 L255 140 L270 140 L270 155 L285 155 L285 140 L300 140 L300 160"/><rect x="160" y="120" width="80" height="160"/><path d="M160 120 L200 70 L240 120 Z"/><circle cx="200" cy="100" r="6"/><path d="M200 100 L200 60 L218 70 L200 75"/><rect x="180" y="180" width="40" height="60"/><path d="M180 180 Q200 165 220 180"/><rect x="120" y="190" width="20" height="25"/><rect x="260" y="190" width="20" height="25"/><rect x="120" y="230" width="20" height="25"/><rect x="260" y="230" width="20" height="25"/><line x1="60" y1="280" x2="340" y2="280"/></g></svg>`,
+  tiara: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 200 Q120 180 200 175 Q280 180 320 200"/><path d="M80 200 L100 130 L130 175 L170 110 L200 175 L230 110 L270 175 L300 130 L320 200"/><circle cx="100" cy="130" r="8"/><circle cx="170" cy="110" r="10"/><circle cx="200" cy="175" r="6"/><circle cx="230" cy="110" r="10"/><circle cx="300" cy="130" r="8"/><circle cx="135" cy="180" r="4"/><circle cx="265" cy="180" r="4"/><path d="M80 200 Q100 215 130 215 M320 200 Q300 215 270 215"/></g></svg>`,
+  glass_slipper: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 200 Q90 170 130 165 Q200 158 270 165 Q310 170 320 200 Q310 215 250 218 L130 218 Q90 215 80 200 Z"/><path d="M270 165 Q295 120 315 100 Q325 95 320 110 Q300 135 290 165"/><path d="M115 200 Q120 185 135 185 M155 200 Q160 185 175 185 M195 200 Q200 185 215 185 M235 200 Q240 185 255 185"/><path d="M130 218 Q140 240 160 240 Q180 240 175 218"/><circle cx="300" cy="115" r="4"/></g></svg>`,
+  royal_carriage: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="170" rx="100" ry="70"/><circle cx="130" cy="230" r="30"/><circle cx="270" cy="230" r="30"/><circle cx="130" cy="230" r="10"/><circle cx="270" cy="230" r="10"/><path d="M130 230 L130 200 M130 230 L160 230 M130 230 L130 260 M130 230 L100 230"/><path d="M270 230 L270 200 M270 230 L300 230 M270 230 L270 260 M270 230 L240 230"/><rect x="170" y="140" width="60" height="50" rx="6"/><path d="M170 165 L230 165"/><circle cx="200" cy="100" r="10"/><path d="M195 92 L200 80 L205 92"/><line x1="60" y1="270" x2="340" y2="270"/></g></svg>`,
+
+  // ===== SUPER HEROES =====
+  hero_cape: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="80" r="32"/><path d="M175 70 L195 75 L195 90 L175 85 Z"/><path d="M225 70 L205 75 L205 90 L225 85 Z"/><circle cx="187" cy="80" r="4" fill="black"/><circle cx="213" cy="80" r="4" fill="black"/><path d="M188 100 Q200 108 212 100"/><path d="M168 110 L150 220 L155 280 L245 280 L250 220 L232 110"/><path d="M168 110 Q130 130 110 200 Q120 240 145 250"/><path d="M232 110 Q270 130 290 200 Q280 240 255 250"/><path d="M180 160 L200 175 L220 160 L210 200 L200 190 L190 200 Z"/><line x1="60" y1="280" x2="340" y2="280"/></g></svg>`,
+  shield: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 40 L120 70 L120 170 Q120 230 200 270 Q280 230 280 170 L280 70 Z"/><circle cx="200" cy="150" r="60"/><circle cx="200" cy="150" r="40"/><circle cx="200" cy="150" r="20"/><path d="M200 90 L200 210 M140 150 L260 150"/></g></svg>`,
+  lightning_bolt: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M220 40 L130 170 L185 170 L165 270 L275 130 L210 130 L235 40 Z"/><circle cx="80" cy="80" r="3"/><circle cx="320" cy="100" r="3"/><circle cx="100" cy="240" r="3"/><circle cx="320" cy="240" r="3"/></g></svg>`,
+  mask: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M60 130 Q60 100 90 95 L160 90 Q200 85 240 90 L310 95 Q340 100 340 130 L340 170 Q340 195 310 198 L240 195 Q200 200 180 220 Q200 200 160 195 L90 198 Q60 195 60 170 Z"/><ellipse cx="140" cy="150" rx="30" ry="22"/><ellipse cx="260" cy="150" rx="30" ry="22"/><circle cx="140" cy="150" r="6" fill="black"/><circle cx="260" cy="150" r="6" fill="black"/></g></svg>`,
+  city_sky: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="40" y="160" width="50" height="120"/><rect x="100" y="110" width="60" height="170"/><rect x="170" y="80" width="50" height="200"/><path d="M195 80 L195 50"/><rect x="230" y="130" width="55" height="150"/><rect x="295" y="100" width="60" height="180"/><rect x="55" y="180" width="10" height="10"/><rect x="55" y="210" width="10" height="10"/><rect x="55" y="240" width="10" height="10"/><rect x="115" y="130" width="10" height="10"/><rect x="135" y="130" width="10" height="10"/><rect x="115" y="160" width="10" height="10"/><rect x="135" y="160" width="10" height="10"/><rect x="115" y="190" width="10" height="10"/><rect x="135" y="190" width="10" height="10"/><rect x="180" y="100" width="10" height="10"/><rect x="200" y="100" width="10" height="10"/><rect x="180" y="130" width="10" height="10"/><rect x="200" y="130" width="10" height="10"/><rect x="180" y="160" width="10" height="10"/><rect x="200" y="160" width="10" height="10"/><rect x="244" y="150" width="10" height="10"/><rect x="262" y="150" width="10" height="10"/><rect x="244" y="180" width="10" height="10"/><rect x="262" y="180" width="10" height="10"/><rect x="308" y="120" width="10" height="10"/><rect x="328" y="120" width="10" height="10"/><rect x="308" y="150" width="10" height="10"/><rect x="328" y="150" width="10" height="10"/><circle cx="80" cy="50" r="3"/><circle cx="280" cy="60" r="3"/><circle cx="350" cy="40" r="3"/><line x1="20" y1="280" x2="380" y2="280"/></g></svg>`,
+
+  // ===== FARM FRIENDS =====
+  piggy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="170" rx="100" ry="80"/><ellipse cx="200" cy="180" rx="40" ry="30"/><circle cx="188" cy="180" r="5"/><circle cx="212" cy="180" r="5"/><circle cx="170" cy="140" r="6" fill="black"/><circle cx="230" cy="140" r="6" fill="black"/><path d="M115 105 L100 80 L135 100 Z"/><path d="M285 105 L300 80 L265 100 Z"/><path d="M150 230 L150 260 M170 240 L170 260 M230 240 L230 260 M250 230 L250 260"/><path d="M290 200 Q310 210 305 230 Q295 225 290 215"/><path d="M180 210 Q200 218 220 210"/></g></svg>`,
+  sheep: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="130" cy="150" r="22"/><circle cx="160" cy="125" r="22"/><circle cx="200" cy="115" r="25"/><circle cx="240" cy="125" r="22"/><circle cx="270" cy="150" r="22"/><circle cx="285" cy="185" r="22"/><circle cx="115" cy="185" r="22"/><circle cx="140" cy="215" r="20"/><circle cx="260" cy="215" r="20"/><circle cx="200" cy="225" r="22"/><circle cx="170" cy="220" r="20"/><circle cx="230" cy="220" r="20"/><ellipse cx="100" cy="170" rx="25" ry="32"/><circle cx="92" cy="165" r="4" fill="black"/><circle cx="108" cy="165" r="4" fill="black"/><path d="M95 180 Q100 188 105 180"/><ellipse cx="85" cy="155" rx="8" ry="14"/><path d="M130 240 L130 270 M170 240 L170 270 M230 240 L230 270 M270 240 L270 270"/></g></svg>`,
+  cow: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="220" cy="170" rx="90" ry="65"/><circle cx="120" cy="160" r="50"/><ellipse cx="100" cy="180" rx="22" ry="18"/><circle cx="92" cy="178" r="3" fill="black"/><circle cx="108" cy="182" r="3" fill="black"/><circle cx="110" cy="145" r="5" fill="black"/><circle cx="135" cy="135" r="5" fill="black"/><path d="M85 125 Q70 115 75 130 M155 120 Q170 110 165 125"/><path d="M150 235 L150 270 M190 235 L190 270 M250 235 L250 270 M290 235 L290 270"/><ellipse cx="250" cy="160" rx="22" ry="14" fill="black"/><ellipse cx="200" cy="200" rx="18" ry="12" fill="black"/><path d="M310 200 Q330 205 325 225"/></g></svg>`,
+  duck: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="140" cy="140" r="50"/><ellipse cx="220" cy="200" rx="80" ry="55"/><path d="M90 145 L65 140 L65 155 L90 158 Z"/><circle cx="130" cy="130" r="5" fill="black"/><path d="M180 175 Q220 165 270 175"/><path d="M280 230 Q300 235 295 250 M260 245 Q280 250 275 265"/><path d="M165 165 Q175 175 175 195"/></g></svg>`,
+  barn: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M70 280 L70 150 L130 90 L200 70 L270 90 L330 150 L330 280 Z"/><line x1="70" y1="150" x2="330" y2="150"/><path d="M175 280 L175 200 L225 200 L225 280"/><path d="M175 200 Q200 185 225 200"/><line x1="200" y1="200" x2="200" y2="280"/><rect x="90" y="180" width="40" height="40"/><line x1="110" y1="180" x2="110" y2="220"/><line x1="90" y1="200" x2="130" y2="200"/><rect x="270" y="180" width="40" height="40"/><line x1="290" y1="180" x2="290" y2="220"/><line x1="270" y1="200" x2="310" y2="200"/><path d="M195 100 L205 110 L195 120 L205 130"/><line x1="40" y1="280" x2="360" y2="280"/></g></svg>`,
+  tractor: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="180" y="120" width="100" height="80" rx="6"/><rect x="200" y="80" width="60" height="40"/><line x1="200" y1="100" x2="260" y2="100"/><path d="M180 200 L280 200 L290 230 L170 230 Z"/><circle cx="120" cy="220" r="40"/><circle cx="120" cy="220" r="20"/><circle cx="120" cy="220" r="5"/><circle cx="280" cy="240" r="25"/><circle cx="280" cy="240" r="12"/><path d="M120 220 L138 200 M120 220 L138 240 M120 220 L102 200 M120 220 L102 240"/><rect x="195" y="135" width="20" height="20"/><line x1="60" y1="280" x2="340" y2="280"/></g></svg>`,
+
+  // ===== PUPPY PALS =====
+  cute_puppy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="200" rx="90" ry="60"/><circle cx="200" cy="130" r="55"/><path d="M148 100 Q140 60 165 70 L168 130"/><path d="M252 100 Q260 60 235 70 L232 130"/><circle cx="180" cy="125" r="6" fill="black"/><circle cx="220" cy="125" r="6" fill="black"/><ellipse cx="200" cy="150" rx="9" ry="7" fill="black"/><path d="M200 160 L200 170 Q190 178 185 172 M200 170 Q210 178 215 172"/><path d="M285 220 Q310 230 305 250 Q295 245 285 235"/><path d="M150 250 L150 275 M180 255 L180 275 M220 255 L220 275 M250 250 L250 275"/></g></svg>`,
+  bone: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M100 100 Q70 100 70 130 Q70 160 100 160 Q105 175 120 175 L280 175 Q295 175 300 160 Q330 160 330 130 Q330 100 300 100 Q295 85 280 85 Q295 85 300 100 Q330 100 330 130 Q330 160 300 160 Q295 175 280 175"/><path d="M120 175 Q105 175 100 160 Q70 160 70 130 Q70 100 100 100 Q105 85 120 85 L280 85 Q295 85 300 100"/></g></svg>`,
+  paw_print: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="200" rx="60" ry="50"/><ellipse cx="130" cy="130" rx="25" ry="32"/><ellipse cx="270" cy="130" rx="25" ry="32"/><ellipse cx="170" cy="80" rx="22" ry="30"/><ellipse cx="230" cy="80" rx="22" ry="30"/></g></svg>`,
+  doghouse: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M100 270 L100 160 L200 80 L300 160 L300 270 Z"/><path d="M80 165 L200 70 L320 165"/><path d="M180 270 L180 210 Q200 195 220 210 L220 270"/><rect x="240" y="180" width="40" height="40"/><line x1="260" y1="180" x2="260" y2="220"/><line x1="240" y1="200" x2="280" y2="200"/><path d="M195 120 L210 115 L210 130"/><line x1="60" y1="270" x2="340" y2="270"/></g></svg>`,
+  puppy_face: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="160" r="80"/><ellipse cx="120" cy="120" rx="32" ry="50"/><ellipse cx="280" cy="120" rx="32" ry="50"/><circle cx="170" cy="150" r="8" fill="black"/><circle cx="230" cy="150" r="8" fill="black"/><ellipse cx="200" cy="180" rx="14" ry="11" fill="black"/><path d="M200 192 L200 210 Q188 220 180 212 M200 210 Q212 220 220 212"/></g></svg>`,
+
+  // ===== POP STARS =====
+  microphone: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="160" y="40" width="80" height="130" rx="40"/><line x1="180" y1="80" x2="220" y2="80"/><line x1="180" y1="100" x2="220" y2="100"/><line x1="180" y1="120" x2="220" y2="120"/><line x1="180" y1="140" x2="220" y2="140"/><path d="M130 150 Q130 220 200 220 Q270 220 270 150"/><line x1="200" y1="220" x2="200" y2="265"/><rect x="170" y="265" width="60" height="10" rx="4"/><circle cx="100" cy="80" r="4"/><circle cx="300" cy="80" r="4"/></g></svg>`,
+  stage_star: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 50 L222 130 L308 130 L240 180 L266 260 L200 215 L134 260 L160 180 L92 130 L178 130 Z"/><circle cx="60" cy="100" r="6"/><circle cx="340" cy="100" r="6"/><circle cx="60" cy="220" r="6"/><circle cx="340" cy="220" r="6"/><path d="M40 280 L360 280"/></g></svg>`,
+  music_note: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="140" cy="220" rx="30" ry="22"/><ellipse cx="270" cy="200" rx="30" ry="22"/><line x1="170" y1="220" x2="170" y2="80"/><line x1="300" y1="200" x2="300" y2="60"/><path d="M170 80 Q200 60 270 60 Q300 60 300 90 Q300 70 270 70 Q200 70 170 90"/><path d="M170 110 Q200 95 270 95 Q300 95 300 120"/></g></svg>`,
+  headphones: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 180 Q80 80 200 80 Q320 80 320 180"/><rect x="60" y="170" width="50" height="80" rx="14"/><rect x="290" y="170" width="50" height="80" rx="14"/><line x1="78" y1="200" x2="92" y2="200"/><line x1="78" y1="220" x2="92" y2="220"/><line x1="308" y1="200" x2="322" y2="200"/><line x1="308" y1="220" x2="322" y2="220"/></g></svg>`,
+  guitar: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="160" cy="200" rx="80" ry="65"/><ellipse cx="160" cy="220" rx="50" ry="35"/><circle cx="160" cy="170" r="20"/><rect x="200" y="100" width="20" height="120" transform="rotate(35 210 160)"/><rect x="245" y="65" width="30" height="50" rx="4" transform="rotate(35 260 90)"/><circle cx="260" cy="80" r="3"/><circle cx="270" cy="95" r="3"/><line x1="170" y1="150" x2="240" y2="100"/><line x1="160" y1="140" x2="230" y2="95"/></g></svg>`,
+
+  // ===== RESCUE SQUAD =====
+  fire_truck: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="50" y="160" width="280" height="80"/><rect x="50" y="120" width="100" height="40"/><rect x="60" y="130" width="35" height="25"/><circle cx="100" cy="250" r="20"/><circle cx="280" cy="250" r="20"/><circle cx="100" cy="250" r="8"/><circle cx="280" cy="250" r="8"/><rect x="160" y="180" width="40" height="40"/><rect x="210" y="180" width="40" height="40"/><rect x="260" y="180" width="40" height="40"/><circle cx="100" cy="115" r="8"/><path d="M40 145 L25 150"/><line x1="20" y1="270" x2="350" y2="270"/></g></svg>`,
+  police_car: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 220 L50 180 Q60 145 100 140 L140 130 Q200 120 260 130 L300 140 Q340 145 350 180 L350 220 Z"/><path d="M130 145 L155 110 L195 110 L195 140 Z"/><path d="M205 110 L255 110 Q275 110 285 140 L205 140 Z"/><circle cx="110" cy="230" r="25"/><circle cx="290" cy="230" r="25"/><circle cx="110" cy="230" r="10"/><circle cx="290" cy="230" r="10"/><rect x="180" y="80" width="40" height="20" rx="3"/><line x1="200" y1="80" x2="200" y2="100"/><rect x="60" y="185" width="22" height="12" rx="3"/></g></svg>`,
+  helicopter: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="190" cy="170" rx="80" ry="45"/><path d="M260 170 L350 175 L350 165 L260 160"/><path d="M340 170 L355 155 M340 170 L355 185"/><circle cx="160" cy="155" r="22"/><path d="M180 165 Q220 175 250 170"/><line x1="40" y1="100" x2="340" y2="100"/><line x1="190" y1="105" x2="190" y2="125"/><path d="M140 215 L140 245 L240 245 L240 215"/><circle cx="155" cy="170" r="3" fill="black"/></g></svg>`,
+  rescue_pup: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="140" r="55"/><ellipse cx="200" cy="220" rx="70" ry="45"/><path d="M150 100 Q135 65 160 75 L165 130"/><path d="M250 100 Q265 65 240 75 L235 130"/><circle cx="180" cy="135" r="6" fill="black"/><circle cx="220" cy="135" r="6" fill="black"/><ellipse cx="200" cy="160" rx="9" ry="7" fill="black"/><path d="M200 170 L200 180 Q192 188 188 182 M200 180 Q208 188 212 182"/><rect x="160" y="195" width="80" height="30" rx="6"/><path d="M180 215 L196 195 L212 215 L228 195"/><circle cx="200" cy="210" r="8"/></g></svg>`,
+  siren: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><rect x="130" y="150" width="140" height="70" rx="14"/><rect x="120" y="220" width="160" height="20" rx="6"/><line x1="200" y1="150" x2="200" y2="220"/><line x1="155" y1="150" x2="155" y2="220"/><line x1="245" y1="150" x2="245" y2="220"/><path d="M130 150 Q130 110 200 110 Q270 110 270 150"/><line x1="200" y1="110" x2="200" y2="80"/><circle cx="200" cy="75" r="5"/><path d="M60 130 L80 130 M320 130 L340 130 M70 80 L90 100 M310 100 L330 80"/></g></svg>`,
+
+  // ===== UNICORNS =====
+  unicorn: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="220" cy="180" rx="85" ry="55"/><circle cx="130" cy="140" r="45"/><path d="M115 100 L130 50 L145 100"/><path d="M120 95 L135 100 M125 80 L138 85 M130 65 L143 70"/><path d="M155 110 Q140 90 160 95 M105 125 Q90 110 110 115"/><circle cx="115" cy="145" r="4" fill="black"/><path d="M150 220 Q170 215 175 195"/><path d="M150 230 L150 265 M180 235 L180 265 M250 235 L250 265 M285 230 L285 265"/><path d="M300 175 Q330 165 340 195 Q345 220 320 215 Q335 230 310 225"/></g></svg>`,
+  rainbow_cloud: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M70 200 Q70 110 200 110 Q330 110 330 200"/><path d="M85 200 Q85 125 200 125 Q315 125 315 200"/><path d="M100 200 Q100 140 200 140 Q300 140 300 200"/><path d="M115 200 Q115 155 200 155 Q285 155 285 200"/><circle cx="100" cy="245" r="22"/><circle cx="135" cy="240" r="18"/><circle cx="80" cy="240" r="16"/><circle cx="310" cy="245" r="22"/><circle cx="275" cy="240" r="18"/><circle cx="335" cy="240" r="16"/><line x1="70" y1="200" x2="330" y2="200"/></g></svg>`,
+  magic_star: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 40 L222 130 L308 130 L240 180 L266 260 L200 215 L134 260 L160 180 L92 130 L178 130 Z"/><circle cx="195" cy="155" r="6"/><circle cx="220" cy="155" r="6"/><path d="M195 175 Q210 185 220 175"/><circle cx="60" cy="60" r="4"/><circle cx="340" cy="60" r="4"/><circle cx="40" cy="200" r="3"/><circle cx="360" cy="200" r="3"/></g></svg>`,
+  unicorn_head: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M120 220 Q100 160 140 110 Q175 70 220 90 Q265 110 270 170 L270 240 L120 240 Z"/><path d="M195 70 L205 20 L215 75"/><path d="M198 65 L210 70 M200 50 L212 55 M202 35 L214 40"/><path d="M155 90 Q140 75 160 80 M250 100 Q265 85 245 85"/><circle cx="180" cy="150" r="5" fill="black"/><path d="M155 175 Q175 180 165 195"/><path d="M210 200 Q230 215 215 230 Q200 220 210 200"/><path d="M105 130 Q70 145 80 200 Q90 235 130 230"/><path d="M120 145 Q95 165 100 200 M125 175 Q110 195 120 215"/></g></svg>`,
+  flower: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="130" r="26"/><circle cx="200" cy="80" r="32"/><circle cx="250" cy="130" r="32"/><circle cx="200" cy="180" r="32"/><circle cx="150" cy="130" r="32"/><line x1="200" y1="212" x2="200" y2="285"/><path d="M200 230 Q170 225 158 250 Q175 258 195 240"/><path d="M200 255 Q230 250 245 275 Q225 283 200 263"/></g></svg>`,
+
+  // ===== KINGS & KNIGHTS =====
+  crown: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M70 220 L60 100 L120 160 L160 80 L200 150 L240 80 L280 160 L340 100 L330 220 Z"/><line x1="70" y1="220" x2="330" y2="220"/><circle cx="60" cy="100" r="8"/><circle cx="160" cy="80" r="8"/><circle cx="240" cy="80" r="8"/><circle cx="340" cy="100" r="8"/><circle cx="200" cy="190" r="10"/><circle cx="130" cy="195" r="6"/><circle cx="270" cy="195" r="6"/></g></svg>`,
+  knight_sword: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 30 L210 220 L190 220 Z"/><rect x="150" y="220" width="100" height="14" rx="4"/><rect x="190" y="234" width="20" height="40"/><rect x="170" y="274" width="60" height="14" rx="4"/><circle cx="200" cy="227" r="6"/></g></svg>`,
+  dragon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M100 220 Q90 180 110 150 Q130 110 180 100 Q220 95 260 110 Q290 90 310 100 Q300 120 290 130 Q310 150 310 180 Q310 215 280 230 L260 230 L255 250 L240 250 L240 230 L160 230 L155 250 L140 250 L140 230 L120 230 Q105 230 100 220 Z"/><circle cx="290" cy="120" r="4" fill="black"/><path d="M295 130 L305 130 M295 130 Q310 135 320 125"/><path d="M150 130 L160 120 M170 130 L180 120 M190 130 L200 120 M210 130 L220 120 M230 130 L240 120"/><path d="M120 220 Q90 240 70 230"/><path d="M150 150 Q140 130 160 130 M210 150 Q200 130 220 130"/></g></svg>`,
+
+  // ===== DINOSAURS =====
+  dino: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M100 220 Q90 180 110 150 Q130 110 180 100 Q220 95 260 110 Q290 90 310 100 Q300 120 290 130 Q310 150 310 180 Q310 215 280 230 L260 230 L255 250 L240 250 L240 230 L160 230 L155 250 L140 250 L140 230 L120 230 Q105 230 100 220 Z"/><circle cx="290" cy="120" r="4" fill="black"/><path d="M295 130 L305 130"/><path d="M150 130 L160 120 M170 130 L180 120 M190 130 L200 120 M210 130 L220 120 M230 130 L240 120"/><path d="M120 220 Q90 240 70 230"/></g></svg>`,
+  trex: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M70 240 Q90 200 110 195 Q115 160 140 145 Q150 110 200 95 Q260 90 290 120 L320 150 Q325 130 340 130 L335 155 L325 170 L320 195 L300 210 L280 240 L250 240 L250 215 L200 215 L195 240 L160 240 L160 220 Q130 220 110 240 Z"/><circle cx="305" cy="135" r="3" fill="black"/><path d="M270 145 L285 145 M260 155 L275 155"/><path d="M205 220 Q205 240 195 240 M225 220 L225 240"/><path d="M140 165 Q150 175 140 185 M160 165 Q170 175 160 185"/></g></svg>`,
+  dino_egg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 50 Q130 50 130 180 Q130 260 200 260 Q270 260 270 180 Q270 50 200 50 Z"/><path d="M150 110 L165 95 L155 130 L175 115 L168 145 L185 130 L180 160 L200 145"/><path d="M220 175 L235 160 L228 185 L245 175 L240 200 L255 190 L250 215"/><path d="M155 200 L170 195 L160 220 L175 215"/></g></svg>`,
+  volcano: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M50 270 L150 130 L170 140 L200 110 L220 130 L250 130 L350 270 Z"/><path d="M155 130 L245 130"/><path d="M170 145 L175 110 L180 145 M195 130 L200 100 L205 130 M220 135 L225 105 L230 135"/><path d="M165 165 Q200 175 235 165 Q230 195 200 200 Q170 195 165 165"/><line x1="20" y1="280" x2="380" y2="280"/><circle cx="80" cy="60" r="3"/><circle cx="320" cy="80" r="3"/></g></svg>`,
+  palm_tree: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M180 280 Q175 200 195 100"/><path d="M210 280 Q215 200 195 100"/><path d="M195 100 Q120 80 80 130 Q120 110 195 110"/><path d="M195 100 Q270 80 320 130 Q270 110 195 110"/><path d="M195 100 Q140 50 100 50 Q150 70 195 110"/><path d="M195 100 Q250 50 300 50 Q250 70 195 110"/><circle cx="200" cy="105" r="6"/><line x1="40" y1="280" x2="360" y2="280"/></g></svg>`,
+
+  // ===== MERMAIDS =====
+  mermaid: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="90" r="32"/><path d="M180 80 L185 75 L190 80 M210 80 L215 75 L220 80"/><circle cx="190" cy="90" r="3" fill="black"/><circle cx="210" cy="90" r="3" fill="black"/><path d="M190 102 Q200 110 210 102"/><path d="M170 70 Q150 50 180 50 Q170 55 175 65"/><path d="M230 70 Q250 50 220 50 Q230 55 225 65"/><path d="M165 110 Q145 130 145 170 L150 200 L250 200 L255 170 Q255 130 235 110"/><circle cx="175" cy="150" r="6"/><circle cx="225" cy="150" r="6"/><circle cx="200" cy="170" r="6"/><path d="M150 200 Q140 240 160 270 Q200 280 240 270 Q260 240 250 200"/><path d="M155 270 L130 290 L165 280 M245 270 L270 290 L235 280"/><path d="M170 220 L190 220 M210 220 L230 220 M180 245 L220 245"/></g></svg>`,
+  seashell: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 240 Q90 240 90 130 Q200 50 310 130 Q310 240 200 240 Z"/><line x1="200" y1="240" x2="200" y2="60"/><path d="M200 60 Q150 100 130 240"/><path d="M200 60 Q170 90 150 240"/><path d="M200 60 Q230 90 250 240"/><path d="M200 60 Q250 100 270 240"/></g></svg>`,
+  starfish: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 40 Q220 110 270 100 Q310 120 290 170 Q310 220 250 220 Q230 270 200 250 Q170 270 150 220 Q90 220 110 170 Q90 120 130 100 Q180 110 200 40 Z"/><circle cx="200" cy="160" r="6"/><circle cx="170" cy="175" r="4"/><circle cx="230" cy="175" r="4"/><circle cx="185" cy="200" r="4"/><circle cx="215" cy="200" r="4"/></g></svg>`,
+  fish: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 150 Q120 80 220 90 Q300 100 320 150 Q300 200 220 210 Q120 220 80 150 Z"/><path d="M320 150 L370 110 L370 190 Z"/><circle cx="240" cy="135" r="10"/><circle cx="240" cy="135" r="4" fill="black"/><path d="M180 110 Q200 130 180 150"/><path d="M210 105 Q230 130 210 155"/><path d="M150 130 Q165 150 150 175"/><path d="M260 100 Q280 130 260 160"/><path d="M115 145 Q105 180 130 195"/></g></svg>`,
+  treasure_chest: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M80 180 L80 260 L320 260 L320 180 Z"/><path d="M80 180 Q80 100 200 100 Q320 100 320 180"/><line x1="80" y1="180" x2="320" y2="180"/><rect x="180" y="170" width="40" height="40"/><circle cx="200" cy="190" r="6"/><line x1="200" y1="196" x2="200" y2="210"/><circle cx="130" cy="140" r="5"/><circle cx="200" cy="125" r="5"/><circle cx="270" cy="140" r="5"/></g></svg>`,
+
+  // ===== SPACE =====
+  rocket: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 30 Q230 70 230 150 L230 230 L170 230 L170 150 Q170 70 200 30 Z"/><circle cx="200" cy="120" r="18"/><path d="M170 180 L130 220 L130 250 L170 230 Z"/><path d="M230 180 L270 220 L270 250 L230 230 Z"/><path d="M180 230 Q180 270 200 280 Q220 270 220 230"/><circle cx="185" cy="255" r="3"/><circle cx="215" cy="255" r="3"/></g></svg>`,
+  planet_rings: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="150" r="70"/><ellipse cx="200" cy="150" rx="120" ry="20" transform="rotate(-15 200 150)"/><circle cx="175" cy="130" r="10"/><circle cx="220" cy="160" r="14"/><circle cx="185" cy="170" r="6"/><circle cx="60" cy="60" r="3"/><circle cx="340" cy="80" r="3"/><circle cx="50" cy="220" r="3"/><circle cx="350" cy="240" r="3"/></g></svg>`,
+  astronaut: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><circle cx="200" cy="100" r="45"/><circle cx="200" cy="100" r="32"/><circle cx="190" cy="95" r="4" fill="black"/><circle cx="210" cy="95" r="4" fill="black"/><path d="M188 110 Q200 118 212 110"/><path d="M150 150 L120 200 L130 260 L165 270 L170 220 Z"/><path d="M250 150 L280 200 L270 260 L235 270 L230 220 Z"/><rect x="150" y="150" width="100" height="120" rx="14"/><rect x="170" y="180" width="60" height="50" rx="6"/><circle cx="200" cy="250" r="6"/></g></svg>`,
+  alien: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="120" rx="75" ry="85"/><ellipse cx="170" cy="115" rx="14" ry="22" fill="black"/><ellipse cx="230" cy="115" rx="14" ry="22" fill="black"/><path d="M180 165 Q200 175 220 165"/><path d="M200 35 L200 15"/><circle cx="200" cy="12" r="5"/><path d="M170 200 L170 240 M200 205 L200 250 M230 200 L230 240"/><path d="M150 230 Q120 250 130 270 M250 230 Q280 250 270 270"/></g></svg>`,
+  ufo: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><ellipse cx="200" cy="170" rx="130" ry="30"/><path d="M130 165 Q140 110 200 110 Q260 110 270 165"/><line x1="130" y1="170" x2="270" y2="170"/><circle cx="155" cy="178" r="6"/><circle cx="200" cy="183" r="6"/><circle cx="245" cy="178" r="6"/><path d="M170 200 L150 270 M200 205 L200 280 M230 200 L250 270"/><circle cx="60" cy="60" r="3"/><circle cx="340" cy="80" r="3"/></g></svg>`,
+  star: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="white"/><g fill="none" stroke="black" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"><path d="M200 40 L230 120 L315 125 L248 175 L270 255 L200 210 L130 255 L152 175 L85 125 L170 120 Z"/><circle cx="180" cy="160" r="5"/><circle cx="220" cy="160" r="5"/><path d="M180 185 Q200 200 220 185"/></g></svg>`
+};
+
+/* Merge themed drawings into SAMPLE_SVG so the flood-fill pipeline can
+   find them by key. Themed versions override originals where keys collide. */
+Object.assign(SAMPLE_SVG, THEMED_SVG);
+
+/* Default packs shown first in the picker for each gender. ALL drawings
+   are still reachable from inside the app via the category bar. */
+const THEME_DEFAULTS = {
+  boy:  ['rocket', 'fire_truck', 'dino', 'trex', 'astronaut', 'shield'],
+  girl: ['princess', 'unicorn', 'mermaid', 'crown', 'magic_star', 'flower']
+};
+
+
+/* Optional: Google Sheet CSV URL for admin-uploaded drawings.
+   Format expected (header row): theme,name,imageUrl
+   See the companion AdminCode.gs file for the Apps Script. */
+const SHEET_URL = ''; // e.g. 'https://docs.google.com/spreadsheets/d/.../export?format=csv'
+
+/* ---------- 2. APP STATE ---------- */
+const state = {
+  theme: 'girl',           // 'boy' | 'girl'
+  source: 'sample',        // 'sample' | 'upload'
+  mode: 'fill',            // 'fill' | 'brush'
+  difficulty: 'normal',    // 'easy' | 'normal' | 'advanced'
+  sound: true,
+  selectedColor: '#FF6B9D',
+  colorType: 'solid',      // 'solid' | 'gradient' | 'sparkle'
+  gradientColors: null,    // [c1, c2] when colorType === 'gradient'
+  brushSize: 24,
+  brushType: 'pencil',     // pencil | crayon | marker | watercolor | spray | chalk | glitter | rainbow
+  isEraser: false,
+  stickerMode: false,
+  selectedSticker: null,
+  history: [],
+  historyIdx: -1,
+  outlineMask: null,       // Uint8Array, 1 if outline pixel
+  bgImage: null,           // current source image (Image object)
+  audioCtx: null,
+  isFromAdminLibrary: false   // true if current image came from admin library
+                               // — when true we DO NOT persist colored progress,
+                               // so the blank original always stays blank.
+};
+
+/* Difficulty maps to outline-detection threshold (anti-aliased line tolerance).
+   Higher value = MORE pixels treated as walls = less color bleed-through.
+   Bumped from {180,130,90} after K-pop Demon Hunters image leaked badly —
+   anti-aliased gray line edges around 130-180 brightness were being treated
+   as paintable. New floor of 150 catches them, "easy" mode also dilates the
+   wall mask by 2 px so even broken/fan-art outlines stay sealed. */
+const DIFFICULTY_THRESHOLD = { easy: 210, normal: 180, advanced: 150 };
+
+/* Image-upload safety limits (used by both kid upload and admin upload).
+   SVG is intentionally excluded — SVGs can carry script tags. */
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;  // 8 MB cap per image
+
+/* ---------- 3. PALETTES ---------- */
+const BASIC_COLORS = [
+  // Neon kid favorites (from glitter demo)
+  '#ff4fd8', '#4fc3ff', '#52ff9e', '#b266ff',
+  // Soft pastels (glitter palette)
+  '#ffe066', '#ffd6ff', '#cceeff', '#fff8cc',
+  // Reds & pinks
+  '#FF1744', '#FF4757', '#FF6B9D', '#FF99CC', '#FFB6C1',
+  // Oranges & yellows
+  '#FF8C42', '#FFA94D', '#FFD700', '#FFD86B', '#FFEB99',
+  // Greens
+  '#2ECC71', '#6BC97D', '#92E5A8', '#4ECDC4', '#00CED1',
+  // Blues
+  '#1E90FF', '#5BAEFF', '#87CEEB', '#6BAEFF',
+  // Purples
+  '#9B59B6', '#A78BFA', '#DDA0DD',
+  // Earth tones & neutrals
+  '#8B5A2B', '#D2691E', '#2A2D43', '#FFFFFF'
+];
+
+const GRADIENT_COLORS = [
+  // From glitter demo — bright kid favorites
+  ['#ff4fd8', '#ff9cf0'],  // neon pink
+  ['#4fc3ff', '#8be0ff'],  // sky bubble
+  ['#ffd700', '#fff4a3'],  // sunshine gold
+  ['#52ff9e', '#a8ffd0'],  // mint candy
+  ['#b266ff', '#e0b3ff'],  // lavender dream
+  // Classic combos
+  ['#FF6B9D', '#FFD86B'],  // sunset
+  ['#5BAEFF', '#A78BFA'],  // ocean dream
+  ['#6BC97D', '#FFD86B'],  // sunny meadow
+  ['#FF4757', '#FF99CC'],  // strawberry
+  ['#A78BFA', '#FF6B9D'],  // berry
+  ['#4ECDC4', '#5BAEFF'],  // mint sea
+  ['#FFD700', '#FF8C42'],  // fire
+  ['#FF99CC', '#A78BFA'],  // cotton candy
+  ['#2ECC71', '#4ECDC4'],  // tropical
+  ['#9B59B6', '#1E90FF'],  // galaxy
+  ['#FFB6C1', '#FFEB99'],  // peach cream
+  ['#FF1744', '#FFD700']   // sunset blaze
+];
+
+const SPARKLE_COLORS = [
+  '#FFD700',  // gold
+  '#FFEB99',  // champagne
+  '#FF6B9D',  // pink glitter
+  '#FF1744',  // ruby
+  '#A78BFA',  // amethyst
+  '#9B59B6',  // royal purple
+  '#4ECDC4',  // mint
+  '#00CED1',  // turquoise
+  '#5BAEFF',  // sapphire
+  '#2ECC71',  // emerald
+  '#FFFFFF',  // diamond
+  '#FF99CC',  // rose gold
+  '#FFA94D',  // amber
+  '#87CEEB',  // ice blue
+  '#DDA0DD',  // lavender
+  '#FFB6C1'   // cherry blossom
+];
+
+/* Tap-to-stamp stickers — drawn at brush size onto color layer.
+   Uses emoji so they render with native color and feel playful. */
+const STICKERS = [
+  '⭐', '💖', '🌟', '✨',
+  '🌸', '🌺', '🌷', '🌈',
+  '☀️', '🌙', '⚡', '🍀',
+  '🦋', '🐝', '🐞', '🐬',
+  '🦄', '🐰', '🐱', '🐶',
+  '🎀', '👑', '💎', '🍎',
+  '🍓', '🍦', '🎈', '🎁'
+];
+
+/* ---------- BRUSH TYPES ----------
+   Each brush is a mathematically distinct rendering function.
+   STAMP_DENSITY tunes how often a stamp is laid down per stroke length
+   (lower = denser = slower but smoother; higher = sparser = faster). */
+const BRUSH_TYPES = [
+  { id: 'pencil',     icon: '✏️',  name: 'Pencil'     },
+  { id: 'crayon',     icon: '🖍️',  name: 'Crayon'     },
+  { id: 'marker',     icon: '🖊️',  name: 'Marker'     },
+  { id: 'watercolor', icon: '🎨',  name: 'Watercolor' },
+  { id: 'spray',      icon: '💨',  name: 'Spray'      },
+  { id: 'chalk',      icon: '🧂',  name: 'Chalk'      },
+  { id: 'glitter',    icon: '✨',  name: 'Glitter'    },
+  { id: 'rainbow',    icon: '🌈',  name: 'Rainbow'    }
+];
+const STAMP_DENSITY = {
+  pencil: 4, crayon: 4, marker: 4, watercolor: 7,
+  spray: 5, chalk: 5, glitter: 9, rainbow: 4
+};
+
+/* ---------- 4. DOM REFS ---------- */
+const $ = id => document.getElementById(id);
+const bgCanvas      = $('bgCanvas');
+const colorCanvas   = $('colorCanvas');
+const outlineCanvas = $('outlineCanvas');
+const bgCtx      = bgCanvas.getContext('2d', { willReadFrequently: true });
+const colorCtx   = colorCanvas.getContext('2d', { willReadFrequently: true });
+const outlineCtx = outlineCanvas.getContext('2d', { willReadFrequently: true });
+
+/* ---------- 5. UTIL ---------- */
+function toast(msg, ms = 1800) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+function hexToRgb(hex) {
+  const m = hex.replace('#','');
+  const v = m.length === 3 ? m.split('').map(c => c+c).join('') : m;
+  const n = parseInt(v, 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/* HSL helpers — used to build themed glitter palettes so that picking
+   "pink" gives only pink shades (no yellow/blue/white mixing). */
+function hexToHsl(hex) {
+  const { r, g, b } = hexToRgb(hex);
+  const rn = r / 255, gn = g / 255, bn = b / 255;
+  const max = Math.max(rn, gn, bn), min = Math.min(rn, gn, bn);
+  let h, s, l = (max + min) / 2;
+  if (max === min) { h = 0; s = 0; }
+  else {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case rn: h = (gn - bn) / d + (gn < bn ? 6 : 0); break;
+      case gn: h = (bn - rn) / d + 2; break;
+      case bn: h = (rn - gn) / d + 4; break;
+    }
+    h /= 6;
+  }
+  return { h: h * 360, s: s * 100, l: l * 100 };
+}
+function hslToHex(h, s, l) {
+  l /= 100;
+  const a = s * Math.min(l, 1 - l) / 100;
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * c).toString(16).padStart(2, '0');
+  };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+/* URL allow-list for admin-supplied image URLs. Only HTTPS, only known
+   image hosts. Blocks javascript:, data:, file:, http://, and arbitrary
+   hosts that could be used for tracking or malware. */
+const SAFE_IMAGE_HOSTS = [
+  'drive.google.com',
+  'lh3.googleusercontent.com',
+  'docs.google.com'
+];
+function isSafeImageUrl(url) {
+  if (typeof url !== 'string' || url.length > 2048) return false;
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (u.protocol !== 'https:') return false;
+  return SAFE_IMAGE_HOSTS.includes(u.hostname);
+}
+
+/* Build a 5-shade palette in the SAME hue family as the selected color.
+   Cached because the user picks a single color and draws many strokes. */
+const _glitterCache = new Map();
+function themedGlitterPalette(hex) {
+  if (_glitterCache.has(hex)) return _glitterCache.get(hex);
+  const { h, s, l } = hexToHsl(hex);
+  const palette = [
+    hex,                                                          // base
+    hslToHex(h, clamp(s,      60, 100), clamp(l + 22, 40, 88)),   // lighter
+    hslToHex(h, clamp(s - 10, 45, 100), clamp(l - 14, 28, 78)),   // darker
+    hslToHex(h, clamp(s + 10, 55, 100), clamp(l + 10, 38, 82)),   // bright mid
+    hslToHex(h, clamp(s - 20, 35, 100), clamp(l + 32, 55, 92))    // pale tint
+  ];
+  _glitterCache.set(hex, palette);
+  return palette;
+}
+/* A single light variant of a color — used for star fills. */
+function lightShadeOf(hex) {
+  const { h, s, l } = hexToHsl(hex);
+  return hslToHex(h, clamp(s, 50, 100), clamp(l + 28, 55, 90));
+}
+
+function playSound(type) {
+  if (!state.sound) return;
+  try {
+    if (!state.audioCtx) state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = state.audioCtx;
+    const now = ctx.currentTime;
+
+    if (type === 'pop') {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(800, now);
+      o.frequency.exponentialRampToValueAtTime(400, now + 0.1);
+      g.gain.setValueAtTime(0.2, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      o.connect(g).connect(ctx.destination);
+      o.start(now); o.stop(now + 0.15);
+    } else if (type === 'sparkle') {
+      [1200, 1800, 2400].forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'triangle'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.1, now + i * 0.05);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.05 + 0.2);
+        o.connect(g).connect(ctx.destination);
+        o.start(now + i * 0.05); o.stop(now + i * 0.05 + 0.2);
+      });
+    } else if (type === 'whoosh') {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(600, now);
+      o.frequency.exponentialRampToValueAtTime(150, now + 0.2);
+      g.gain.setValueAtTime(0.15, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+      o.connect(g).connect(ctx.destination);
+      o.start(now); o.stop(now + 0.25);
+    } else if (type === 'success') {
+      [523, 659, 784].forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(0.15, now + i * 0.1);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.3);
+        o.connect(g).connect(ctx.destination);
+        o.start(now + i * 0.1); o.stop(now + i * 0.1 + 0.3);
+      });
+    }
+  } catch (e) { /* ignore */ }
+}
+
+/* ---------- 6. SCREEN FLOW ---------- */
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+
+// Gender pick
+document.querySelectorAll('.gender-card').forEach(card => {
+  card.addEventListener('click', () => {
+    state.theme = card.dataset.theme;
+    startOnboarding();
+  });
+});
+
+/* ---------- 7. ONBOARDING WIZARD ---------- */
+const ONB_STEPS = [
+  {
+    title: 'How do you want to start? 🎨',
+    options: [
+      { val: 'sample', label: 'Sample\nDrawings', icn: '🖼️' },
+      { val: 'upload', label: 'Upload My\nOwn',    icn: '📤' }
+    ],
+    apply: v => state.source = v
+  },
+  {
+    title: 'Choose coloring mode 🪣',
+    options: [
+      { val: 'fill',  label: 'Tap to Fill',  icn: '🪣' },
+      { val: 'brush', label: 'Brush Color',  icn: '🖌️' }
+    ],
+    apply: v => state.mode = v
+  },
+  {
+    title: 'Pick a difficulty 🌟',
+    cols: 3,
+    options: [
+      { val: 'easy',     label: 'Easy',     icn: '😊' },
+      { val: 'normal',   label: 'Normal',   icn: '🙂' },
+      { val: 'advanced', label: 'Advanced', icn: '🤓' }
+    ],
+    apply: v => state.difficulty = v
+  },
+  {
+    title: 'Sound effects? 🔊',
+    options: [
+      { val: 'on',  label: 'Sound\nOn',  icn: '🔊' },
+      { val: 'off', label: 'Sound\nOff', icn: '🔇' }
+    ],
+    apply: v => state.sound = (v === 'on')
+  }
+];
+let onbStep = 0;
+let onbSelections = [];
+
+function startOnboarding() {
+  onbStep = 0;
+  onbSelections = [];
+  showScreen('onboardingScreen');
+  renderOnbStep();
+}
+
+function renderOnbStep() {
+  const step = ONB_STEPS[onbStep];
+  $('onbTitle').textContent = step.title;
+
+  // Dots
+  document.querySelectorAll('.step-dots span').forEach((d, i) => {
+    d.className = i === onbStep ? 'active' : i < onbStep ? 'done' : '';
+  });
+
+  // Body
+  const body = $('onbBody');
+  body.innerHTML = '';
+  const grid = document.createElement('div');
+  grid.className = 'choice-grid' + (step.cols === 3 ? ' three' : '');
+  step.options.forEach(opt => {
+    const btn = document.createElement('button');
+    btn.className = 'choice';
+    if (onbSelections[onbStep] === opt.val) btn.classList.add('selected');
+    btn.innerHTML = `<span class="icn">${opt.icn}</span><span>${opt.label.replace('\n','<br>')}</span>`;
+    btn.addEventListener('click', () => {
+      onbSelections[onbStep] = opt.val;
+      renderOnbStep();
+    });
+    grid.appendChild(btn);
+  });
+  body.appendChild(grid);
+
+  $('onbBack').disabled = onbStep === 0;
+  $('onbNext').textContent = onbStep === ONB_STEPS.length - 1 ? "Let's Color! 🎨" : 'Next →';
+  $('onbNext').disabled = onbSelections[onbStep] == null;
+}
+
+$('onbBack').addEventListener('click', () => {
+  if (onbStep > 0) { onbStep--; renderOnbStep(); }
+});
+$('onbNext').addEventListener('click', () => {
+  const v = onbSelections[onbStep];
+  if (v == null) return;
+  ONB_STEPS[onbStep].apply(v);
+  if (onbStep < ONB_STEPS.length - 1) {
+    onbStep++;
+    renderOnbStep();
+  } else {
+    finishOnboarding();
+  }
+});
+
+function finishOnboarding() {
+  $('onboardingScreen').classList.remove('active');
+  $('mainApp').classList.add('active');
+  initMainApp();
+}
+
+/* ---------- 8. MAIN APP INIT ---------- */
+function initMainApp() {
+  buildPalettes();
+  setupTools();
+  setupCanvasInteraction();
+  window.addEventListener('resize', () => { sizeStackToFit(); });
+  window.addEventListener('orientationchange', () => setTimeout(sizeStackToFit, 300));
+
+  // First drawing
+  if (state.source === 'upload') {
+    // Open file picker
+    openFilePicker();
+  } else {
+    showSamplePicker();
+  }
+
+  // Highlight chosen mode
+  updateModeUI();
+}
+
+/* ---------- 9. PALETTES UI ---------- */
+function buildPalettes() {
+  // Basic
+  const basic = $('basicColors'); basic.innerHTML = '';
+  BASIC_COLORS.forEach(c => {
+    const s = document.createElement('button');
+    s.className = 'swatch';
+    s.style.background = c;
+    s.addEventListener('click', () => pickColor('solid', c, null, s));
+    basic.appendChild(s);
+  });
+  // Gradient
+  const grad = $('gradientColors'); grad.innerHTML = '';
+  GRADIENT_COLORS.forEach(pair => {
+    const s = document.createElement('button');
+    s.className = 'swatch';
+    s.style.background = `linear-gradient(135deg, ${pair[0]}, ${pair[1]})`;
+    s.addEventListener('click', () => pickColor('gradient', pair[0], pair, s));
+    grad.appendChild(s);
+  });
+  // Sparkle
+  const sp = $('sparkleColors'); sp.innerHTML = '';
+  SPARKLE_COLORS.forEach(c => {
+    const s = document.createElement('button');
+    s.className = 'swatch sparkle';
+    s.style.background = `radial-gradient(circle, #fff 0%, ${c} 70%)`;
+    s.addEventListener('click', () => pickColor('sparkle', c, null, s));
+    sp.appendChild(s);
+  });
+  // Stickers
+  const sg = $('stickerGrid'); sg.innerHTML = '';
+  STICKERS.forEach(emoji => {
+    const btn = document.createElement('button');
+    btn.className = 'sticker';
+    btn.textContent = emoji;
+    btn.addEventListener('click', () => pickSticker(emoji, btn));
+    sg.appendChild(btn);
+  });
+  // Brush types
+  buildBrushTypes();
+  // Auto-pick the first basic
+  basic.firstChild.click();
+}
+
+function buildBrushTypes() {
+  const wrap = $('brushTypes');
+  wrap.innerHTML = '';
+  BRUSH_TYPES.forEach(bt => {
+    const btn = document.createElement('button');
+    btn.className = 'brush-type';
+    btn.dataset.type = bt.id;
+    btn.textContent = bt.icon;
+    btn.title = bt.name;
+    if (bt.id === state.brushType) btn.classList.add('selected');
+    btn.addEventListener('click', () => setBrushType(bt.id));
+    wrap.appendChild(btn);
+  });
+}
+
+function setBrushType(type) {
+  state.brushType = type;
+  document.querySelectorAll('.brush-type').forEach(b => b.classList.remove('selected'));
+  document.querySelector(`.brush-type[data-type="${type}"]`).classList.add('selected');
+  // Auto-switch to brush mode + clear eraser/sticker so kid sees their pick work
+  state.mode = 'brush';
+  state.isEraser = false;
+  state.stickerMode = false;
+  state.selectedSticker = null;
+  document.querySelectorAll('.sticker').forEach(el => el.classList.remove('selected'));
+  $('eraserBtn').classList.remove('selected');
+  // Restore color swatch highlight if we left eraser
+  if (lastColorSwatch && document.body.contains(lastColorSwatch)) {
+    lastColorSwatch.classList.add('selected');
+  }
+  updateModeUI();
+  updateSizePreview(state.brushSize);  // Rainbow brush gets gradient preview
+  const def = BRUSH_TYPES.find(b => b.id === type);
+  toast(def.icon + ' ' + def.name);
+  playSound('pop');
+}
+
+function pickColor(type, color, gradPair, swatchEl) {
+  state.colorType = type;
+  state.selectedColor = color;
+  state.gradientColors = gradPair;
+  state.isEraser = false;
+  state.stickerMode = false;
+  state.selectedSticker = null;
+  lastColorSwatch = swatchEl;
+  // Auto-switch brush when picking from themed palettes
+  if (type === 'sparkle' && state.brushType !== 'glitter') {
+    state.brushType = 'glitter';
+    document.querySelectorAll('.brush-type').forEach(b => b.classList.remove('selected'));
+    document.querySelector('.brush-type[data-type="glitter"]')?.classList.add('selected');
+  }
+  document.querySelectorAll('.swatch').forEach(el => el.classList.remove('selected'));
+  document.querySelectorAll('.sticker').forEach(el => el.classList.remove('selected'));
+  swatchEl.classList.add('selected');
+  $('eraserBtn').classList.remove('selected');
+  updateSizePreview(state.brushSize);
+}
+/* Remembers the most recently picked swatch so that toggling eraser OFF
+   visually restores selection. */
+let lastColorSwatch = null;
+
+function pickSticker(emoji, btnEl) {
+  state.stickerMode = true;
+  state.selectedSticker = emoji;
+  state.isEraser = false;
+  document.querySelectorAll('.swatch').forEach(el => el.classList.remove('selected'));
+  document.querySelectorAll('.sticker').forEach(el => el.classList.remove('selected'));
+  btnEl.classList.add('selected');
+  $('eraserBtn').classList.remove('selected');
+  toast('Tap canvas to stamp ' + emoji);
+}
+
+/* ---------- 10. TOOLS ---------- */
+function setupTools() {
+  $('modeFill').addEventListener('click', () => { state.mode = 'fill'; updateModeUI(); playSound('pop'); });
+  $('modeBrush').addEventListener('click', () => { state.mode = 'brush'; updateModeUI(); playSound('pop'); });
+
+  // Continuous size slider
+  const slider = $('brushSizeSlider');
+  slider.addEventListener('input', e => {
+    const sz = parseInt(e.target.value, 10);
+    state.brushSize = sz;
+    updateSizePreview(sz);
+  });
+  updateSizePreview(state.brushSize);
+
+  $('eraserBtn').addEventListener('click', () => {
+    state.isEraser = !state.isEraser;
+    $('eraserBtn').classList.toggle('selected', state.isEraser);
+    if (state.isEraser) {
+      // Turning eraser ON: clear all other modes so it actually erases on tap
+      document.querySelectorAll('.swatch').forEach(el => el.classList.remove('selected'));
+      document.querySelectorAll('.sticker').forEach(el => el.classList.remove('selected'));
+      state.stickerMode = false;
+      state.selectedSticker = null;
+      state.mode = 'brush';
+      updateModeUI();
+    } else {
+      // Turning eraser OFF: visually restore the previously selected color
+      if (lastColorSwatch && document.body.contains(lastColorSwatch)) {
+        lastColorSwatch.classList.add('selected');
+      }
+    }
+    updateSizePreview(state.brushSize);
+    toast(state.isEraser ? 'Eraser on' : 'Eraser off');
+  });
+
+  $('undoBtn').addEventListener('click', undo);
+  $('redoBtn').addEventListener('click', redo);
+  $('clearBtn').addEventListener('click', () => {
+    if (confirm('Clear all your colors?')) {
+      clearColors();
+      playSound('whoosh');
+    }
+  });
+  $('uploadBtn').addEventListener('click', () => {
+    // Offer choice: upload or sample
+    if (confirm('OK = Upload from device\nCancel = Pick sample drawing')) {
+      openFilePicker();
+    } else {
+      showSamplePicker();
+    }
+  });
+  $('downloadBtn').addEventListener('click', downloadPNG);
+}
+
+function updateModeUI() {
+  $('modeFill').classList.toggle('selected', state.mode === 'fill');
+  $('modeBrush').classList.toggle('selected', state.mode === 'brush');
+}
+
+/* Live preview circle reflecting the slider — capped visually so
+   the panel doesn't burst when the brush is huge. */
+function updateSizePreview(sz) {
+  const circle = $('sizeCircle');
+  const visual = Math.min(sz, 44);  // visual cap inside small panel
+  circle.style.width = visual + 'px';
+  circle.style.height = visual + 'px';
+  // Use selected color tint so the preview feels live
+  if (state.brushType === 'rainbow') {
+    circle.style.background = 'linear-gradient(90deg, #ff4fd8, #ffd700, #52ff9e, #4fc3ff, #b266ff)';
+  } else if (state.isEraser) {
+    circle.style.background = '#fff';
+    circle.style.border = '2px dashed #888';
+  } else {
+    circle.style.background = state.selectedColor || '#2A2D43';
+    circle.style.border = 'none';
+  }
+  $('sizeNumber').textContent = sz;
+}
+
+/* ---------- 11. CANVAS SIZING + IMAGE LOAD ---------- */
+function sizeStackToFit() {
+  if (!state.bgImage) return;
+  const area = document.querySelector('.canvas-area');
+  const padding = 16;
+  const availW = area.clientWidth - padding;
+  const availH = area.clientHeight - padding;
+  const img = state.bgImage;
+  const ratio = img.naturalWidth / img.naturalHeight;
+  let w = availW, h = availW / ratio;
+  if (h > availH) { h = availH; w = availH * ratio; }
+
+  const stack = $('canvasStack');
+  stack.style.width = w + 'px';
+  stack.style.height = h + 'px';
+
+  // Internal resolution: cap to reduce mobile RAM but keep crisp
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const maxDim = 1400;
+  const scale = Math.min(maxDim / Math.max(img.naturalWidth, img.naturalHeight), 1);
+  const cw = Math.round(img.naturalWidth * scale * dpr);
+  const ch = Math.round(img.naturalHeight * scale * dpr);
+
+  // Bail if dimensions haven't actually changed — avoids destroying work
+  // on the many phantom resize events Android Chrome fires.
+  if (colorCanvas.width === cw && colorCanvas.height === ch) return;
+
+  // PRESERVE the user's coloring across rotation/resize.
+  // Setting canvas.width or .height clears it, so snapshot first.
+  let savedColor = null;
+  if (colorCanvas.width > 1 && colorCanvas.height > 1) {
+    try {
+      savedColor = colorCtx.getImageData(0, 0, colorCanvas.width, colorCanvas.height);
+    } catch (e) { /* tainted canvas: just lose color — rare */ }
+  }
+
+  [bgCanvas, colorCanvas, outlineCanvas].forEach(c => {
+    c.width = cw; c.height = ch;
+  });
+
+  redrawAll();
+  extractOutline();  // outline mask depends on bgCanvas pixels — must re-extract
+
+  // Restore color, rescaling if the canvas resolution changed
+  if (savedColor && savedColor.width > 1) {
+    if (savedColor.width === cw && savedColor.height === ch) {
+      colorCtx.putImageData(savedColor, 0, 0);
+    } else {
+      const tmp = document.createElement('canvas');
+      tmp.width = savedColor.width;
+      tmp.height = savedColor.height;
+      tmp.getContext('2d').putImageData(savedColor, 0, 0);
+      colorCtx.drawImage(tmp, 0, 0, cw, ch);
+    }
+  }
+}
+
+function loadImage(src) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    state.bgImage = img;
+    // Force a full rebuild for the new image — wipes all 3 canvases so
+    // sizeStackToFit() can't early-bail and leak old pixels.
+    bgCanvas.width = 1;
+    colorCanvas.width = 1;
+    outlineCanvas.width = 1;
+    sizeStackToFit();
+    saveHistory();
+    saveToLocalStorage();
+    toast('Ready to color! 🎨');
+    playSound('success');
+  };
+  img.onerror = () => toast("Couldn't load that image 😢");
+  img.src = src;
+}
+
+function redrawAll() {
+  // bg: white + image
+  bgCtx.fillStyle = '#fff';
+  bgCtx.fillRect(0, 0, bgCanvas.width, bgCanvas.height);
+  bgCtx.drawImage(state.bgImage, 0, 0, bgCanvas.width, bgCanvas.height);
+}
+
+/* ---------- 12. OUTLINE EXTRACTION ----------
+   Builds two outputs from the bg image:
+     1. state.outlineMask — Uint8Array where 1 = "wall, can't paint here"
+     2. outlineCanvas — the visible black-line overlay on top of colors
+   After building the mask we DILATE it by 1 or 2 pixels so tiny gaps in
+   the line art (very common in detailed/fan-art outlines like K-pop Demon
+   Hunters) get sealed before flood fill runs. The visible outline image
+   stays the same — only the invisible fill barrier gets thicker. */
+function extractOutline() {
+  const w = bgCanvas.width, h = bgCanvas.height;
+  const imgData = bgCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const mask = new Uint8Array(w * h);
+  const threshold = DIFFICULTY_THRESHOLD[state.difficulty];
+
+  // outlineCanvas image
+  const outImg = outlineCtx.createImageData(w, h);
+  const od = outImg.data;
+
+  // Pass 1 — mark every dark-ish pixel as a wall + draw it on the visible outline.
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const r = d[i], g = d[i+1], b = d[i+2], a = d[i+3];
+    if (a < 128) continue;                     // transparent → not a wall
+    const lum = (r * 0.299 + g * 0.587 + b * 0.114); // perceptual brightness
+    if (lum < threshold) {
+      mask[p] = 1;
+      // black with alpha proportional to darkness (preserves anti-aliasing)
+      const alpha = Math.min(255, Math.round((threshold - lum) / threshold * 255 + 64));
+      od[i] = 0; od[i+1] = 0; od[i+2] = 0; od[i+3] = alpha;
+    }
+  }
+
+  // Pass 2 — DILATE the wall mask to seal gaps in line art. Easy difficulty
+  // does 2 passes (seals 2-px gaps); normal does 1; advanced does 0 because
+  // a user picking advanced wants clean precise filling on already-tight art.
+  const dilatePasses = state.difficulty === 'easy' ? 2
+                     : state.difficulty === 'normal' ? 1 : 0;
+  for (let pass = 0; pass < dilatePasses; pass++) {
+    const out = new Uint8Array(mask);
+    for (let y = 1; y < h - 1; y++) {
+      const row = y * w;
+      for (let x = 1; x < w - 1; x++) {
+        const p = row + x;
+        if (mask[p]) continue;
+        if (mask[p - 1] || mask[p + 1] || mask[p - w] || mask[p + w]) out[p] = 1;
+      }
+    }
+    mask.set(out);
+  }
+
+  state.outlineMask = mask;
+  outlineCtx.putImageData(outImg, 0, 0);
+}
+
+function isOutline(x, y) {
+  if (x < 0 || y < 0 || x >= bgCanvas.width || y >= bgCanvas.height) return true;
+  return state.outlineMask[y * bgCanvas.width + x] === 1;
+}
+
+/* ---------- 13. FLOOD FILL (scanline, outline-aware) ----------
+   Two improvements over the original:
+   1. If the kid taps directly ON a line, the fill searches outward (up to
+      6 px) for the nearest paintable pixel instead of silently failing.
+   2. The dilated outline mask from extractOutline() means anti-aliased
+      gray line edges and 1-px gaps both act as walls, so color stays in
+      its section even on detailed images. */
+function floodFill(x, y, fill) {
+  const w = colorCanvas.width, h = colorCanvas.height;
+
+  // If the tap landed on a line, nudge outward to the nearest paintable pixel.
+  // Without this, fine details (faces, fingers, etc.) feel unresponsive.
+  if (isOutline(x, y)) {
+    let found = false;
+    outer: for (let r = 1; r <= 6; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue; // just the ring
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          if (!isOutline(nx, ny)) { x = nx; y = ny; found = true; break outer; }
+        }
+      }
+    }
+    if (!found) return false;     // tapped a thick line with nothing nearby
+  }
+
+  const imgData = colorCtx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+  const startIdx = (y * w + x) * 4;
+  const sR = data[startIdx], sG = data[startIdx+1], sB = data[startIdx+2], sA = data[startIdx+3];
+
+  // Don't refill same color
+  if (sR === fill.r && sG === fill.g && sB === fill.b && sA === 255) return false;
+
+  const mask = state.outlineMask;
+  const filled = new Uint8Array(w * h); // track filled pixels for gradient/sparkle later
+
+  function matches(px, py) {
+    if (mask[py * w + px]) return false;
+    const i = (py * w + px) * 4;
+    return data[i] === sR && data[i+1] === sG && data[i+2] === sB && data[i+3] === sA;
+  }
+  function setPx(px, py) {
+    const i = (py * w + px) * 4;
+    data[i] = fill.r; data[i+1] = fill.g; data[i+2] = fill.b; data[i+3] = 255;
+    filled[py * w + px] = 1;
+  }
+
+  const stack = [[x, y]];
+  while (stack.length) {
+    let [cx, cy] = stack.pop();
+    // left edge
+    let lx = cx;
+    while (lx >= 0 && matches(lx, cy)) lx--;
+    lx++;
+    let spanUp = false, spanDown = false;
+    while (lx < w && matches(lx, cy)) {
+      setPx(lx, cy);
+      if (cy > 0) {
+        const up = matches(lx, cy - 1);
+        if (!spanUp && up) { stack.push([lx, cy - 1]); spanUp = true; }
+        else if (spanUp && !up) spanUp = false;
+      }
+      if (cy < h - 1) {
+        const dn = matches(lx, cy + 1);
+        if (!spanDown && dn) { stack.push([lx, cy + 1]); spanDown = true; }
+        else if (spanDown && !dn) spanDown = false;
+      }
+      lx++;
+    }
+  }
+  colorCtx.putImageData(imgData, 0, 0);
+  return { filled, w, h };
+}
+
+/* ---------- 14. GRADIENT + SPARKLE ENHANCEMENTS ---------- */
+function applyGradientToFilled(filled, w, h, c1, c2) {
+  // Find bbox of filled region
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (filled[y * w + x]) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX) return;
+  const r1 = hexToRgb(c1), r2 = hexToRgb(c2);
+  const range = (maxY - minY) || 1;
+  const imgData = colorCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  for (let y = minY; y <= maxY; y++) {
+    const t = (y - minY) / range;
+    const r = Math.round(r1.r + (r2.r - r1.r) * t);
+    const g = Math.round(r1.g + (r2.g - r1.g) * t);
+    const b = Math.round(r1.b + (r2.b - r1.b) * t);
+    for (let x = minX; x <= maxX; x++) {
+      if (filled[y * w + x]) {
+        const i = (y * w + x) * 4;
+        d[i] = r; d[i+1] = g; d[i+2] = b; d[i+3] = 255;
+      }
+    }
+  }
+  colorCtx.putImageData(imgData, 0, 0);
+}
+
+function applySparkleToFilled(filled, w, h, color) {
+  // Themed sparkle overlay: only shades from the selected color family.
+  // No white, no cross-color mixing.
+  const palette = themedGlitterPalette(color);
+  colorCtx.save();
+  const count = Math.max(30, Math.floor((w * h) / 8000));
+  for (let i = 0; i < count; i++) {
+    const x = Math.floor(Math.random() * w);
+    const y = Math.floor(Math.random() * h);
+    if (!filled[y * w + x]) continue;
+    const size = 1 + Math.random() * 3;
+    colorCtx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
+    colorCtx.beginPath();
+    colorCtx.arc(x, y, size, 0, Math.PI * 2);
+    colorCtx.fill();
+    // occasional themed 4-point star
+    if (Math.random() < 0.15) {
+      colorCtx.strokeStyle = lightShadeOf(color);
+      colorCtx.lineWidth = 1;
+      colorCtx.beginPath();
+      colorCtx.moveTo(x - 4, y); colorCtx.lineTo(x + 4, y);
+      colorCtx.moveTo(x, y - 4); colorCtx.lineTo(x, y + 4);
+      colorCtx.stroke();
+    }
+  }
+  colorCtx.restore();
+}
+
+/* Draw a 5-point glowing star — themed to the passed color so pink picks
+   give pink stars, blue picks give blue stars, etc. */
+function drawStar(x, y, radius, color) {
+  const fill = color ? lightShadeOf(color) : '#fff8cc';
+  const glow = color || '#ffffff';
+  colorCtx.save();
+  colorCtx.translate(x, y);
+  colorCtx.fillStyle = fill;
+  colorCtx.shadowColor = glow;
+  colorCtx.shadowBlur = 20;
+  colorCtx.beginPath();
+  for (let i = 0; i < 5; i++) {
+    colorCtx.lineTo(0, radius);
+    colorCtx.translate(0, radius);
+    colorCtx.rotate((Math.PI * 2) / 10);
+    colorCtx.lineTo(0, -radius);
+    colorCtx.translate(0, -radius);
+    colorCtx.rotate(-((Math.PI * 6) / 10));
+  }
+  colorCtx.fill();
+  colorCtx.restore();
+}
+
+/* Stamp an emoji sticker on the color canvas at (x,y).
+   Sticker size scales with brush size so kids control how big it lands. */
+function stampSticker(x, y, emoji) {
+  const size = state.brushSize * 3; // stickers are noticeably bigger than brush
+  colorCtx.save();
+  colorCtx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+  colorCtx.textAlign = 'center';
+  colorCtx.textBaseline = 'middle';
+  // Subtle drop shadow so stickers pop off whatever's underneath
+  colorCtx.shadowColor = 'rgba(0,0,0,0.25)';
+  colorCtx.shadowBlur = 4;
+  colorCtx.shadowOffsetY = 2;
+  colorCtx.fillText(emoji, x, y);
+  colorCtx.restore();
+}
+
+/* ---------- 15. BRUSH DRAWING (outline-aware) ---------- */
+let drawing = false;
+let lastX = 0, lastY = 0;
+
+function drawBrushSegment(x0, y0, x1, y1) {
+  // Walk along the line at brush-size-aware step density so noisy brushes
+  // (spray/chalk/glitter) don't kill mobile FPS, but smooth brushes still look continuous.
+  const dx = x1 - x0, dy = y1 - y0;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  const divisor = STAMP_DENSITY[state.brushType] || 4;
+  const stepSize = Math.max(1, state.brushSize / divisor);
+  const steps = Math.max(1, Math.floor(dist / stepSize));
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = x0 + dx * t;
+    const y = y0 + dy * t;
+    if (isOutline(Math.round(x), Math.round(y))) continue;
+    drawBrushDot(x, y);
+  }
+}
+
+/* Apply solid color OR a radial-gradient fillStyle, used by most brushes. */
+function applyFillStyle(ctx, x, y, sz, color, grad) {
+  if (grad) {
+    const g = ctx.createRadialGradient(x, y, 1, x, y, Math.max(2, sz / 2));
+    g.addColorStop(0, grad[0]);
+    g.addColorStop(1, grad[1]);
+    ctx.fillStyle = g;
+  } else {
+    ctx.fillStyle = color;
+  }
+}
+
+function drawBrushDot(x, y) {
+  if (state.isEraser) return eraseBrush(x, y);
+  const color = state.selectedColor;
+  const grad = (state.colorType === 'gradient' && state.gradientColors) ? state.gradientColors : null;
+  switch (state.brushType) {
+    case 'crayon':     return crayonBrush(x, y, color, grad);
+    case 'marker':     return markerBrush(x, y, color, grad);
+    case 'watercolor': return watercolorBrush(x, y, color, grad);
+    case 'spray':      return sprayBrush(x, y, color, grad);
+    case 'chalk':      return chalkBrush(x, y, color, grad);
+    case 'glitter':    return glitterBrush(x, y, color);
+    case 'rainbow':    return rainbowBrush(x, y);
+    case 'pencil':
+    default:           return pencilBrush(x, y, color, grad);
+  }
+}
+
+/* ---------- BRUSH IMPLEMENTATIONS ----------
+   Each brush draws ONE stamp at (x,y). drawBrushSegment calls many stamps. */
+
+function eraseBrush(x, y) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  colorCtx.globalCompositeOperation = 'destination-out';
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2, 0, Math.PI * 2);
+  colorCtx.fill();
+  colorCtx.restore();
+}
+
+/* Pencil — clean, opaque, crisp edges. The classic. */
+function pencilBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  applyFillStyle(colorCtx, x, y, sz, color, grad);
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2, 0, Math.PI * 2);
+  colorCtx.fill();
+}
+
+/* Crayon — waxy texture: main blob + offset overlapping ghosts at lower alpha. */
+function crayonBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  colorCtx.globalAlpha = 0.85;
+  applyFillStyle(colorCtx, x, y, sz, color, grad);
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2, 0, Math.PI * 2);
+  colorCtx.fill();
+  // Texture passes — tiny jittered overlays give the waxy look
+  colorCtx.globalAlpha = 0.35;
+  for (let i = 0; i < 3; i++) {
+    const dx = (Math.random() - 0.5) * sz * 0.35;
+    const dy = (Math.random() - 0.5) * sz * 0.35;
+    colorCtx.beginPath();
+    colorCtx.arc(x + dx, y + dy, sz / 2 * (0.55 + Math.random() * 0.4), 0, Math.PI * 2);
+    colorCtx.fill();
+  }
+  colorCtx.restore();
+}
+
+/* Marker — smooth high-saturation with soft halo glow. */
+function markerBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  colorCtx.globalAlpha = 0.95;
+  applyFillStyle(colorCtx, x, y, sz, color, grad);
+  colorCtx.shadowColor = color;
+  colorCtx.shadowBlur = sz * 0.25;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2, 0, Math.PI * 2);
+  colorCtx.fill();
+  colorCtx.restore();
+}
+
+/* Watercolor — layered transparency that builds up where strokes overlap. */
+function watercolorBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  // Soft outer wash
+  colorCtx.globalAlpha = 0.12;
+  applyFillStyle(colorCtx, x, y, sz * 1.2, color, grad);
+  colorCtx.shadowColor = color;
+  colorCtx.shadowBlur = sz * 0.5;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2 * 1.15, 0, Math.PI * 2);
+  colorCtx.fill();
+  // Medium body
+  colorCtx.globalAlpha = 0.18;
+  colorCtx.shadowBlur = sz * 0.25;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2 * 0.85, 0, Math.PI * 2);
+  colorCtx.fill();
+  // Pigment center — darker pool
+  colorCtx.globalAlpha = 0.28;
+  colorCtx.shadowBlur = 0;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2 * 0.5, 0, Math.PI * 2);
+  colorCtx.fill();
+  colorCtx.restore();
+}
+
+/* Spray paint — scatter many tiny dots within radius, with random alpha. */
+function sprayBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  applyFillStyle(colorCtx, x, y, sz, color, grad);
+  const n = Math.max(15, Math.floor(sz * 1.4));
+  for (let i = 0; i < n; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    const r = Math.random() * sz / 2;
+    const px = x + Math.cos(ang) * r;
+    const py = y + Math.sin(ang) * r;
+    colorCtx.globalAlpha = 0.4 + Math.random() * 0.6;
+    colorCtx.beginPath();
+    colorCtx.arc(px, py, Math.random() * 1.2 + 0.4, 0, Math.PI * 2);
+    colorCtx.fill();
+  }
+  colorCtx.restore();
+}
+
+/* Chalk — rough dusty grain, particles biased toward the edge of the stamp. */
+function chalkBrush(x, y, color, grad) {
+  const sz = state.brushSize;
+  colorCtx.save();
+  applyFillStyle(colorCtx, x, y, sz, color, grad);
+  const n = Math.max(12, Math.floor(sz * 0.85));
+  for (let i = 0; i < n; i++) {
+    const ang = Math.random() * Math.PI * 2;
+    // sqrt(rand) biases samples outward → chalky perimeter texture
+    const r = Math.sqrt(Math.random()) * sz / 2;
+    const px = x + Math.cos(ang) * r;
+    const py = y + Math.sin(ang) * r;
+    colorCtx.globalAlpha = 0.3 + Math.random() * 0.55;
+    colorCtx.beginPath();
+    colorCtx.arc(px, py, Math.random() * 1.8 + 0.7, 0, Math.PI * 2);
+    colorCtx.fill();
+  }
+  colorCtx.restore();
+}
+
+/* Glitter — themed sparkle brush (uses HSL palette so all particles share hue). */
+function glitterBrush(x, y, color) {
+  const sz = state.brushSize;
+  const palette = themedGlitterPalette(color);
+  colorCtx.save();
+  // Glowing core
+  colorCtx.shadowColor = color;
+  colorCtx.shadowBlur = 25;
+  colorCtx.fillStyle = color;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, Math.max(3, sz / 4), 0, Math.PI * 2);
+  colorCtx.fill();
+  // Scattered particles, all in selected color family
+  const scatter = Math.max(8, Math.floor(sz / 2));
+  for (let i = 0; i < scatter; i++) {
+    const px = x + (Math.random() - 0.5) * sz * 1.6;
+    const py = y + (Math.random() - 0.5) * sz * 1.6;
+    colorCtx.fillStyle = palette[Math.floor(Math.random() * palette.length)];
+    colorCtx.shadowColor = color;
+    colorCtx.shadowBlur = 15;
+    colorCtx.beginPath();
+    colorCtx.arc(px, py, 1 + Math.random() * 3, 0, Math.PI * 2);
+    colorCtx.fill();
+  }
+  if (Math.random() > 0.7) drawStar(x, y, sz / 3, color);
+  colorCtx.restore();
+}
+
+/* Rainbow — hue cycles with position so a stroke paints a rainbow. */
+function rainbowBrush(x, y) {
+  const sz = state.brushSize;
+  const hue = (x * 1.2 + y * 1.2) % 360;
+  colorCtx.save();
+  colorCtx.fillStyle = `hsl(${hue}, 95%, 58%)`;
+  colorCtx.shadowColor = `hsl(${hue}, 95%, 58%)`;
+  colorCtx.shadowBlur = sz * 0.3;
+  colorCtx.beginPath();
+  colorCtx.arc(x, y, sz / 2, 0, Math.PI * 2);
+  colorCtx.fill();
+  colorCtx.restore();
+}
+
+/* After brush stroke, scrub off any color that ended up on outline pixels.
+   Cheap and keeps the appearance crisp. */
+function cleanColorFromOutlines() {
+  const w = colorCanvas.width, h = colorCanvas.height;
+  const imgData = colorCtx.getImageData(0, 0, w, h);
+  const d = imgData.data;
+  const mask = state.outlineMask;
+  for (let p = 0, i = 0; p < mask.length; p++, i += 4) {
+    if (mask[p]) d[i+3] = 0;
+  }
+  colorCtx.putImageData(imgData, 0, 0);
+}
+
+/* ---------- 16. INTERACTION ---------- */
+function setupCanvasInteraction() {
+  // Use pointer events for unified mouse + touch
+  const handler = outlineCanvas; // top-most catches input
+  handler.style.pointerEvents = 'auto';
+
+  function getPos(e) {
+    const rect = handler.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width  * colorCanvas.width;
+    const y = (e.clientY - rect.top)  / rect.height * colorCanvas.height;
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
+  handler.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    handler.setPointerCapture(e.pointerId);
+    const { x, y } = getPos(e);
+
+    if (state.stickerMode && state.selectedSticker) {
+      stampSticker(x, y, state.selectedSticker);
+      saveHistory();
+      saveToLocalStorage();
+      playSound('sparkle');
+      return;
+    }
+
+    if (state.mode === 'fill' && !state.isEraser) {
+      handleFillTap(x, y);
+    } else {
+      drawing = true;
+      lastX = x; lastY = y;
+      drawBrushSegment(x, y, x, y);
+    }
+  });
+
+  handler.addEventListener('pointermove', e => {
+    if (!drawing) return;
+    e.preventDefault();
+    const { x, y } = getPos(e);
+    drawBrushSegment(lastX, lastY, x, y);
+    lastX = x; lastY = y;
+  });
+
+  function endStroke(e) {
+    if (drawing) {
+      drawing = false;
+      cleanColorFromOutlines();
+      saveHistory();
+      saveToLocalStorage();
+    }
+  }
+  handler.addEventListener('pointerup', endStroke);
+  handler.addEventListener('pointercancel', endStroke);
+  // NOTE: pointerleave intentionally removed — it would end strokes mid-drag
+  // when a fast finger briefly crossed the canvas edge. setPointerCapture
+  // already ensures pointerup fires here even if released outside.
+
+  // Prevent context menu on long-press
+  handler.addEventListener('contextmenu', e => e.preventDefault());
+}
+
+function handleFillTap(x, y) {
+  let fillRgb;
+  if (state.colorType === 'gradient' && state.gradientColors) {
+    fillRgb = hexToRgb(state.gradientColors[0]); // placeholder; replaced below
+  } else {
+    fillRgb = hexToRgb(state.selectedColor);
+  }
+
+  const result = floodFill(x, y, fillRgb);
+  if (!result) return;
+
+  if (state.colorType === 'gradient' && state.gradientColors) {
+    applyGradientToFilled(result.filled, result.w, result.h, state.gradientColors[0], state.gradientColors[1]);
+  }
+  if (state.colorType === 'sparkle') {
+    applySparkleToFilled(result.filled, result.w, result.h, state.selectedColor);
+    playSound('sparkle');
+  } else {
+    playSound('pop');
+  }
+  saveHistory();
+  saveToLocalStorage();
+}
+
+/* ---------- 17. UNDO / REDO ---------- */
+function saveHistory() {
+  // Snapshot color canvas as compressed PNG
+  const url = colorCanvas.toDataURL('image/png');
+  // Drop redo branch
+  state.history = state.history.slice(0, state.historyIdx + 1);
+  state.history.push(url);
+  // Cap stack
+  if (state.history.length > 30) state.history.shift();
+  state.historyIdx = state.history.length - 1;
+  updateUndoRedoUI();
+}
+function undo() {
+  if (state.historyIdx <= 0) return;
+  state.historyIdx--;
+  restoreFromHistory();
+  playSound('whoosh');
+}
+function redo() {
+  if (state.historyIdx >= state.history.length - 1) return;
+  state.historyIdx++;
+  restoreFromHistory();
+  playSound('whoosh');
+}
+function restoreFromHistory() {
+  // Token guards against rapid undo/redo: if a newer restore starts
+  // before this image loads, we discard this stale result.
+  const myToken = ++restoreToken;
+  const url = state.history[state.historyIdx];
+  const img = new Image();
+  img.onload = () => {
+    if (myToken !== restoreToken) return;       // stale, abort
+    colorCtx.clearRect(0, 0, colorCanvas.width, colorCanvas.height);
+    colorCtx.drawImage(img, 0, 0, colorCanvas.width, colorCanvas.height);
+    updateUndoRedoUI();
+    saveToLocalStorage();
+  };
+  img.src = url;
+}
+let restoreToken = 0;
+function updateUndoRedoUI() {
+  $('undoBtn').disabled = state.historyIdx <= 0;
+  $('redoBtn').disabled = state.historyIdx >= state.history.length - 1;
+}
+
+function clearColors(saveAfter = true) {
+  colorCtx.clearRect(0, 0, colorCanvas.width, colorCanvas.height);
+  // Reset any "stamping a sticker" state — easy mistake otherwise to
+  // clear, then accidentally stamp a sticker on the empty canvas.
+  state.stickerMode = false;
+  state.selectedSticker = null;
+  document.querySelectorAll('.sticker').forEach(el => el.classList.remove('selected'));
+  if (saveAfter) { saveHistory(); saveToLocalStorage(); }
+}
+
+/* ---------- 18. LOCAL STORAGE ---------- */
+const LS_KEY = 'mylittleartistmk_v1';
+function saveToLocalStorage() {
+  // Hard rule: admin-uploaded blanks are never saved with coloring on top.
+  // If the kid colored an admin drawing, we discard their progress when they
+  // pick a new drawing or close the app — the blank remains blank.
+  if (state.isFromAdminLibrary) {
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    return;
+  }
+  try {
+    const data = {
+      theme: state.theme,
+      mode: state.mode,
+      difficulty: state.difficulty,
+      bg: state.bgImage ? bgCanvas.toDataURL('image/png') : null,
+      color: colorCanvas.toDataURL('image/png')
+    };
+    localStorage.setItem(LS_KEY, JSON.stringify(data));
+  } catch (e) { /* quota or other — ignore */ }
+}
+function loadFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw || raw.length > 20 * 1024 * 1024) return false;   // 20 MB sanity cap
+    const data = JSON.parse(raw);
+    if (!data || typeof data !== 'object') return false;
+    // Only allow our own data URLs back in — defends against another script
+    // on the same origin trying to inject a hostile src.
+    const valid = s => typeof s === 'string' && s.startsWith('data:image/png;base64,') && s.length < 20 * 1024 * 1024;
+    if (data.bg && !valid(data.bg)) return false;
+    if (data.color && !valid(data.color)) return false;
+    return data;
+  } catch (e) { return false; }
+}
+
+/* ===========================================================================
+   ADMIN UPLOAD — parent-managed library of blank outlines.
+   - Stored in localStorage under ADMIN_LS_KEY, separate from the kid's
+     in-progress drawing in LS_KEY.
+   - Two buckets: 'boy' and 'girl'. Default pack picker also pulls from these.
+   - IMPORTANT: only the *blank original* is stored. The kid's coloring on top
+     is never persisted into this library — picking a new drawing or closing
+     the app discards their coloring, but the blank originals stay forever.
+   =========================================================================== */
+const ADMIN_LS_KEY = 'mylittleartistmk_admin_v1';
+const ADMIN_MAX_PER_BUCKET = 30;
+const ADMIN_MAX_BYTES_TOTAL = 12 * 1024 * 1024;   // ~12 MB cap across both buckets
+
+/* Returns: { boy: [{id, dataUrl}], girl: [{id, dataUrl}] } */
+function loadAdminLibrary() {
+  try {
+    const raw = localStorage.getItem(ADMIN_LS_KEY);
+    if (!raw) return { boy: [], girl: [] };
+    if (raw.length > ADMIN_MAX_BYTES_TOTAL * 1.4) return { boy: [], girl: [] };
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object') return { boy: [], girl: [] };
+    // Validate every entry — must be a small object with a data:image/ url
+    const validate = arr => Array.isArray(arr) ? arr.filter(e =>
+      e && typeof e.id === 'string' && e.id.length < 64 &&
+      typeof e.dataUrl === 'string' && e.dataUrl.startsWith('data:image/') &&
+      e.dataUrl.length < ADMIN_MAX_BYTES_TOTAL
+    ) : [];
+    return {
+      boy:  validate(obj.boy).slice(0, ADMIN_MAX_PER_BUCKET),
+      girl: validate(obj.girl).slice(0, ADMIN_MAX_PER_BUCKET)
+    };
+  } catch (e) { return { boy: [], girl: [] }; }
+}
+
+function saveAdminLibrary(lib) {
+  try {
+    localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(lib));
+    return true;
+  } catch (e) {
+    toast("Couldn't save — storage might be full. Try removing some drawings.", 3500);
+    return false;
+  }
+}
+
+/* Where the admin modal currently shows entries. */
+let _adminBucket = 'boy';
+
+function openAdminModal() {
+  $('adminModal').style.display = 'flex';
+  renderAdminGrid();
+}
+function closeAdminModal() {
+  $('adminModal').style.display = 'none';
+}
+
+function renderAdminGrid() {
+  const lib = loadAdminLibrary();
+  const list = lib[_adminBucket] || [];
+  const grid = $('adminGrid');
+  grid.textContent = '';
+  $('adminCountLabel').textContent = list.length + ' saved';
+
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'admin-grid-empty';
+    empty.textContent = 'No drawings yet. Tap "Add Blank Drawing" to upload one.';
+    grid.appendChild(empty);
+    return;
+  }
+
+  list.forEach(entry => {
+    const card = document.createElement('div');
+    card.className = 'admin-card';
+    const img = document.createElement('img');
+    img.src = entry.dataUrl;
+    img.alt = '';
+    card.appendChild(img);
+    const del = document.createElement('button');
+    del.className = 'admin-card-del';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'Delete this drawing');
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!confirm('Remove this blank drawing?')) return;
+      const cur = loadAdminLibrary();
+      cur[_adminBucket] = cur[_adminBucket].filter(x => x.id !== entry.id);
+      saveAdminLibrary(cur);
+      renderAdminGrid();
+    });
+    card.appendChild(del);
+    grid.appendChild(card);
+  });
+}
+
+/* Same validation rules as the kid's upload — MIME, size, content. */
+function adminHandleFile(file) {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    toast('Only PNG, JPG, WebP, or GIF images please 🖼️', 3000);
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    toast('That image is too big! Max 8 MB 📏', 3000);
+    return;
+  }
+  if (file.size === 0) {
+    toast('That file looks empty 🤔', 2500);
+    return;
+  }
+
+  // Check total library size before reading
+  const cur = loadAdminLibrary();
+  if ((cur[_adminBucket] || []).length >= ADMIN_MAX_PER_BUCKET) {
+    toast('Maximum ' + ADMIN_MAX_PER_BUCKET + ' drawings per bucket', 3000);
+    return;
+  }
+
+  const r = new FileReader();
+  r.onerror = () => toast("Couldn't read that file 😢", 2500);
+  r.onload = () => {
+    const result = r.result;
+    if (typeof result !== 'string' || !result.startsWith('data:image/')) {
+      toast('That file is not a real image 🚫', 2500);
+      return;
+    }
+    // Append to bucket and save
+    const lib = loadAdminLibrary();
+    lib[_adminBucket] = lib[_adminBucket] || [];
+    lib[_adminBucket].push({
+      id: 'a' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      dataUrl: result
+    });
+    if (saveAdminLibrary(lib)) {
+      toast('Saved! ✨ Your kid will see this in the picker.', 2500);
+      renderAdminGrid();
+    }
+  };
+  r.readAsDataURL(file);
+}
+
+/* Wire up admin UI */
+$('adminGearBtn').addEventListener('click', openAdminModal);
+$('adminCloseBtn').addEventListener('click', closeAdminModal);
+document.querySelectorAll('.admin-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('selected'));
+    tab.classList.add('selected');
+    _adminBucket = tab.dataset.bucket;
+    renderAdminGrid();
+  });
+});
+$('adminUploadBtn').addEventListener('click', () => $('adminFileInput').click());
+$('adminFileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) adminHandleFile(f);
+});
+
+/* ---------- 19. PNG EXPORT ---------- */
+function downloadPNG() {
+  // Composite bg + color + outline
+  const tmp = document.createElement('canvas');
+  tmp.width = bgCanvas.width; tmp.height = bgCanvas.height;
+  const tctx = tmp.getContext('2d');
+  tctx.drawImage(bgCanvas, 0, 0);
+  tctx.drawImage(colorCanvas, 0, 0);
+  tctx.drawImage(outlineCanvas, 0, 0);
+  const url = tmp.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'my-little-artist-' + Date.now() + '.png';
+  document.body.appendChild(a); a.click(); a.remove();
+  playSound('success');
+  spawnConfetti();
+}
+
+function spawnConfetti() {
+  const colors = ['#FF6B9D','#FFD86B','#6BC97D','#5BAEFF','#A78BFA','#FF4757'];
+  for (let i = 0; i < 30; i++) {
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = (Math.random() * 100) + 'vw';
+    c.style.top = '-20px';
+    c.style.background = colors[Math.floor(Math.random() * colors.length)];
+    c.style.transform = `rotate(${Math.random() * 360}deg)`;
+    c.style.animationDelay = (Math.random() * 0.4) + 's';
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 2200);
+  }
+}
+
+/* ---------- 20. UPLOAD + SAMPLES ---------- */
+function openFilePicker() {
+  $('fileInput').click();
+}
+
+$('fileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  e.target.value = '';   // reset immediately so the same file can be re-picked
+  if (!f) return;
+
+  // Validate MIME type against an explicit allowlist
+  if (!ALLOWED_IMAGE_TYPES.includes(f.type)) {
+    toast('Only PNG, JPG, WebP, or GIF images please 🖼️', 3000);
+    return;
+  }
+  // Validate size
+  if (f.size > MAX_UPLOAD_BYTES) {
+    toast('That image is too big! Max 8 MB 📏', 3000);
+    return;
+  }
+  if (f.size === 0) {
+    toast('That file looks empty 🤔', 2500);
+    return;
+  }
+
+  const r = new FileReader();
+  r.onerror = () => toast("Couldn't read that file 😢", 2500);
+  r.onload = () => {
+    // Double-check: data URL must actually start with image/
+    const result = r.result;
+    if (typeof result !== 'string' || !result.startsWith('data:image/')) {
+      toast('That file is not a real image 🚫', 2500);
+      return;
+    }
+    state.isFromAdminLibrary = false;   // kid-uploaded — normal save behavior
+    loadImage(result);
+  };
+  r.readAsDataURL(f);
+});
+
+let adminSamples = null; // [{name, theme, url}, ...] if SHEET_URL set
+
+async function fetchAdminSamples() {
+  if (!SHEET_URL) return null;
+  // Only fetch if the configured URL is a real https Google Docs link
+  let u;
+  try { u = new URL(SHEET_URL); } catch (e) { return null; }
+  if (u.protocol !== 'https:' || u.hostname !== 'docs.google.com') return null;
+  try {
+    const res = await fetch(SHEET_URL, { credentials: 'omit', referrerPolicy: 'no-referrer' });
+    if (!res.ok) return null;
+    const csv = await res.text();
+    // Cap to 1 MB of CSV to defend against runaway responses
+    if (csv.length > 1024 * 1024) return null;
+    const lines = csv.trim().split(/\r?\n/);
+    if (lines.length < 2 || lines.length > 500) return null;  // sanity bounds
+    const header = lines.shift().split(',').map(s => s.trim().toLowerCase());
+    const iTheme = header.indexOf('theme');
+    const iName  = header.indexOf('name');
+    const iUrl   = header.indexOf('imageurl');
+    if (iUrl < 0) return null;
+    return lines.map(line => {
+      const cols = line.split(',');
+      // Sanitize every cell: trim, strip control chars, cap length
+      const safe = s => String(s || '').replace(/[\x00-\x1F\x7F<>'"]/g, '').slice(0, 256);
+      return {
+        theme: safe(cols[iTheme]).toLowerCase(),
+        name:  safe(cols[iName]),
+        url:   safe(cols[iUrl])
+      };
+    }).filter(row => row.url && isSafeImageUrl(row.url));   // drop bad rows
+  } catch (e) { return null; }
+}
+
+async function showSamplePicker() {
+  const overlay = document.createElement('div');
+  overlay.id = 'onboardingScreen';
+  overlay.className = 'screen active';
+  overlay.style.zIndex = 100;
+  // Build via DOM API for CSP-safe construction.
+  const modal = document.createElement('div');
+  modal.className = 'modal';
+  modal.style.maxWidth = '720px';
+  modal.style.width = '94vw';
+  const h2 = document.createElement('h2');
+  h2.textContent = 'Pick a drawing 🎨';
+  modal.appendChild(h2);
+
+  // Category tab strip
+  const tabs = document.createElement('div');
+  tabs.className = 'cat-tabs';
+  modal.appendChild(tabs);
+
+  // Grid where drawings render
+  const grid = document.createElement('div');
+  grid.className = 'sample-grid';
+  modal.appendChild(grid);
+
+  // Footer
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'ghost';
+  cancelBtn.textContent = 'Cancel';
+  actions.appendChild(cancelBtn);
+  modal.appendChild(actions);
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  if (adminSamples === null) adminSamples = await fetchAdminSamples();
+  const themeDefaults = THEME_DEFAULTS[state.theme] || THEME_DEFAULTS.girl;
+
+  // Render drawings for a given pack key, or 'favorites' for the gender default,
+  // or 'all' for everything available, or 'mine' for admin-uploaded blanks.
+  function renderPack(packKey) {
+    grid.textContent = '';
+
+    // Admin-uploaded blank drawings for the current gender bucket
+    if (packKey === 'mine') {
+      const lib = loadAdminLibrary();
+      const list = lib[state.theme] || [];
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'admin-grid-empty';
+        empty.style.gridColumn = '1 / -1';
+        empty.textContent = 'No blank drawings here yet. A parent can add some via the ⚙️ icon on the start screen.';
+        grid.appendChild(empty);
+        return;
+      }
+      list.forEach(entry => {
+        const card = document.createElement('button');
+        card.className = 'sample-card';
+        const img = document.createElement('img');
+        img.src = entry.dataUrl;
+        img.alt = '';
+        img.style.cssText = 'width:100%;height:100%;object-fit:contain';
+        card.appendChild(img);
+        card.addEventListener('click', () => {
+          state.isFromAdminLibrary = true;   // never persist coloring on top
+          loadImage(entry.dataUrl);
+          overlay.remove();
+        });
+        grid.appendChild(card);
+      });
+      return;
+    }
+
+    let keys;
+    if (packKey === 'favorites') {
+      keys = themeDefaults;
+    } else if (packKey === 'all') {
+      keys = Object.keys(SAMPLE_SVG);
+    } else {
+      keys = (THEME_PACKS[packKey] && THEME_PACKS[packKey].drawings) || [];
+    }
+    keys.forEach(key => {
+      const svg = SAMPLE_SVG[key];
+      if (!svg) return;
+      const card = document.createElement('button');
+      card.className = 'sample-card';
+      // Inline our own SVG constants — these are trusted, hardcoded strings.
+      card.innerHTML = svg;
+      card.addEventListener('click', () => {
+        state.isFromAdminLibrary = false;   // built-in pack — normal save behavior
+        const blob = new Blob([svg], { type: 'image/svg+xml' });
+        loadImage(URL.createObjectURL(blob));
+        overlay.remove();
+      });
+      grid.appendChild(card);
+    });
+    // Admin samples (from optional Google Sheet) on "all" tab too
+    if (packKey === 'all' && adminSamples) {
+      adminSamples
+        .filter(s => s && s.url && isSafeImageUrl(s.url))
+        .filter(s => !s.theme || s.theme === state.theme || s.theme === 'all')
+        .forEach(s => {
+          const card = document.createElement('button');
+          card.className = 'sample-card';
+          const img = document.createElement('img');
+          img.src = s.url;
+          img.alt = (s.name || '').slice(0, 80);
+          img.style.cssText = 'width:100%;height:100%;object-fit:contain';
+          img.referrerPolicy = 'no-referrer';
+          img.crossOrigin = 'anonymous';
+          card.appendChild(img);
+          card.addEventListener('click', () => {
+            loadImage(s.url);
+            overlay.remove();
+          });
+          grid.appendChild(card);
+        });
+    }
+  }
+
+  // Build tab buttons
+  function makeTab(key, icon, label) {
+    const t = document.createElement('button');
+    t.className = 'cat-tab';
+    t.dataset.key = key;
+    const ic = document.createElement('span');
+    ic.className = 'cat-tab-icon';
+    ic.textContent = icon;
+    const lb = document.createElement('span');
+    lb.className = 'cat-tab-label';
+    lb.textContent = label;
+    t.appendChild(ic);
+    t.appendChild(lb);
+    t.addEventListener('click', () => {
+      tabs.querySelectorAll('.cat-tab').forEach(x => x.classList.remove('selected'));
+      t.classList.add('selected');
+      renderPack(key);
+    });
+    return t;
+  }
+
+  // "Favorites" first, then "My Drawings" (admin uploads for this gender),
+  // then every themed pack, then "All".
+  tabs.appendChild(makeTab('favorites', '⭐', 'Favorites'));
+  // Only show "My Drawings" if there are any for this gender
+  const adminLib = loadAdminLibrary();
+  const adminCount = (adminLib[state.theme] || []).length;
+  if (adminCount > 0) {
+    tabs.appendChild(makeTab('mine', '📁', 'My Drawings'));
+  }
+  Object.keys(THEME_PACKS).forEach(k => {
+    const p = THEME_PACKS[k];
+    tabs.appendChild(makeTab(k, p.icon, p.name));
+  });
+  tabs.appendChild(makeTab('all', '🎨', 'All'));
+
+  // Start on "My Drawings" if admin has uploaded any, else favorites
+  const startTab = adminCount > 0 ? tabs.querySelectorAll('.cat-tab')[1] : tabs.querySelector('.cat-tab');
+  startTab.classList.add('selected');
+  renderPack(adminCount > 0 ? 'mine' : 'favorites');
+
+  cancelBtn.addEventListener('click', () => {
+    overlay.remove();
+    if (!state.bgImage) {
+      const svg = SAMPLE_SVG[themeDefaults[0]];
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      loadImage(URL.createObjectURL(blob));
+    }
+  });
+}
+
+/* ---------- 21. ORIENTATION LOCK ATTEMPT ---------- */
+function tryLockLandscape() {
+  if (screen.orientation && screen.orientation.lock) {
+    screen.orientation.lock('landscape').catch(() => { /* iOS Safari refuses; overlay handles it */ });
+  }
+}
+
+/* ---------- 22. BOOT ---------- */
+document.addEventListener('DOMContentLoaded', () => {
+  tryLockLandscape();
+  // Optional: resume from localStorage offer?
+  // (Skipped for now — onboarding always runs per spec.)
+});
+</script>
+</body>
+</html>
