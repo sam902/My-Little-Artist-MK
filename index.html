@@ -129,6 +129,149 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
   background-size: 220px 220px, 280px 280px, 150px 150px;
   opacity: 0.5; pointer-events: none;
 }
+/* ===== Admin gear icon (corner of gender screen) ===== */
+.admin-gear {
+  position: absolute;
+  top: 10px; right: 14px;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.7);
+  font-size: 18px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  z-index: 2;
+  opacity: 0.6;
+  transition: opacity 0.2s;
+}
+.admin-gear:active { transform: scale(0.92); opacity: 1; }
+
+/* ===== Admin modal ===== */
+.admin-modal {
+  position: fixed; inset: 0;
+  z-index: 200;
+  background: rgba(40, 30, 60, 0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+  animation: fadeIn 0.25s ease;
+}
+.admin-panel {
+  background: #fff;
+  border-radius: 22px;
+  padding: 20px;
+  width: min(640px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  color: #2A2D43;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+}
+.admin-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.admin-head h2 {
+  font-family: 'Baloo 2', sans-serif;
+  font-size: 22px; margin: 0;
+}
+.admin-close {
+  width: 36px; height: 36px;
+  border-radius: 50%;
+  background: #F4F4FA;
+  font-size: 16px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.admin-close:active { background: #FFE1E1; }
+.admin-note {
+  font-size: 13px; color: #666;
+  background: #FFF6E0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 10px 0;
+  line-height: 1.5;
+}
+.admin-tabs {
+  display: flex; gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-tab {
+  flex: 1;
+  padding: 12px;
+  border-radius: 14px;
+  background: #F4F4FA;
+  font-size: 15px;
+  font-weight: 700;
+  border: 2px solid transparent;
+}
+.admin-tab.selected {
+  background: linear-gradient(160deg, #FFE5EE, #FFD0E0);
+  border-color: #FF6B9D;
+  box-shadow: 0 3px 0 #FFC9DE;
+}
+.admin-upload-row {
+  display: flex; align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.admin-upload-btn {
+  flex: 1;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, #92E5A8, #6BC97D);
+  color: #fff;
+  font-size: 15px; font-weight: 700;
+  box-shadow: 0 4px 0 #4DA362;
+}
+.admin-upload-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #4DA362; }
+.admin-count {
+  font-size: 13px; font-weight: 700;
+  color: #888;
+  padding: 8px 14px;
+  background: #F4F4FA;
+  border-radius: 999px;
+}
+.admin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+.admin-grid-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 32px 10px;
+  color: #aaa;
+  font-size: 14px;
+  background: #FAFAFA;
+  border-radius: 12px;
+  border: 2px dashed #DDD;
+}
+.admin-card {
+  position: relative;
+  aspect-ratio: 1;
+  background: #fff;
+  border: 2px solid #F4F4FA;
+  border-radius: 12px;
+  padding: 4px;
+  overflow: hidden;
+}
+.admin-card img {
+  width: 100%; height: 100%;
+  object-fit: contain;
+}
+.admin-card-del {
+  position: absolute;
+  top: 4px; right: 4px;
+  width: 24px; height: 24px;
+  border-radius: 50%;
+  background: rgba(255, 71, 87, 0.95);
+  color: #fff;
+  font-size: 12px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+}
+.admin-card-del:active { background: #D63E4F; }
+
 .brand-logo {
   font-family: 'Baloo 2', sans-serif;
   font-size: clamp(28px, 5.5vh, 48px);
@@ -583,6 +726,7 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 
 <!-- ====== GENDER PICK SCREEN ====== -->
 <div id="genderScreen" class="screen active">
+  <button id="adminGearBtn" class="admin-gear" aria-label="Admin">⚙️</button>
   <h1 class="brand-logo">🎨 My Little Artist <span class="star">⭐</span> MK</h1>
   <p class="brand-sub">Color · Sparkle · Create</p>
   <h2 class="gender-title">Hi! Who's coloring today?</h2>
@@ -742,6 +886,36 @@ button { font-family: inherit; cursor: pointer; border: none; background: none; 
 </div>
 
 <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" />
+
+<!-- ====== ADMIN UPLOAD MODAL ====== -->
+<div id="adminModal" class="admin-modal" style="display:none">
+  <div class="admin-panel">
+    <div class="admin-head">
+      <h2>🔒 Parent / Admin Upload</h2>
+      <button class="admin-close" id="adminCloseBtn" aria-label="Close">✕</button>
+    </div>
+    <p class="admin-note">
+      Add blank outline drawings here. They stay saved on this device.
+      Whatever your kid colors on top is <b>never</b> saved over the blank.
+    </p>
+
+    <div class="admin-tabs">
+      <button class="admin-tab selected" data-bucket="boy">👦 Boys</button>
+      <button class="admin-tab" data-bucket="girl">👧 Girls</button>
+    </div>
+
+    <div class="admin-upload-row">
+      <button class="admin-upload-btn" id="adminUploadBtn">
+        ➕ Add Blank Drawing
+      </button>
+      <span class="admin-count" id="adminCountLabel">0 saved</span>
+    </div>
+
+    <div class="admin-grid" id="adminGrid"></div>
+  </div>
+</div>
+
+<input type="file" id="adminFileInput" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none" />
 
 <div id="toast"></div>
 
@@ -993,11 +1167,19 @@ const state = {
   historyIdx: -1,
   outlineMask: null,       // Uint8Array, 1 if outline pixel
   bgImage: null,           // current source image (Image object)
-  audioCtx: null
+  audioCtx: null,
+  isFromAdminLibrary: false   // true if current image came from admin library
+                               // — when true we DO NOT persist colored progress,
+                               // so the blank original always stays blank.
 };
 
 /* Difficulty maps to outline-detection threshold (anti-aliased line tolerance) */
 const DIFFICULTY_THRESHOLD = { easy: 180, normal: 130, advanced: 90 };
+
+/* Image-upload safety limits (used by both kid upload and admin upload).
+   SVG is intentionally excluded — SVGs can carry script tags. */
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;  // 8 MB cap per image
 
 /* ---------- 3. PALETTES ---------- */
 const BASIC_COLORS = [
@@ -2200,6 +2382,13 @@ function clearColors(saveAfter = true) {
 /* ---------- 18. LOCAL STORAGE ---------- */
 const LS_KEY = 'mylittleartistmk_v1';
 function saveToLocalStorage() {
+  // Hard rule: admin-uploaded blanks are never saved with coloring on top.
+  // If the kid colored an admin drawing, we discard their progress when they
+  // pick a new drawing or close the app — the blank remains blank.
+  if (state.isFromAdminLibrary) {
+    try { localStorage.removeItem(LS_KEY); } catch (e) {}
+    return;
+  }
   try {
     const data = {
       theme: state.theme,
@@ -2225,6 +2414,163 @@ function loadFromLocalStorage() {
     return data;
   } catch (e) { return false; }
 }
+
+/* ===========================================================================
+   ADMIN UPLOAD — parent-managed library of blank outlines.
+   - Stored in localStorage under ADMIN_LS_KEY, separate from the kid's
+     in-progress drawing in LS_KEY.
+   - Two buckets: 'boy' and 'girl'. Default pack picker also pulls from these.
+   - IMPORTANT: only the *blank original* is stored. The kid's coloring on top
+     is never persisted into this library — picking a new drawing or closing
+     the app discards their coloring, but the blank originals stay forever.
+   =========================================================================== */
+const ADMIN_LS_KEY = 'mylittleartistmk_admin_v1';
+const ADMIN_MAX_PER_BUCKET = 30;
+const ADMIN_MAX_BYTES_TOTAL = 12 * 1024 * 1024;   // ~12 MB cap across both buckets
+
+/* Returns: { boy: [{id, dataUrl}], girl: [{id, dataUrl}] } */
+function loadAdminLibrary() {
+  try {
+    const raw = localStorage.getItem(ADMIN_LS_KEY);
+    if (!raw) return { boy: [], girl: [] };
+    if (raw.length > ADMIN_MAX_BYTES_TOTAL * 1.4) return { boy: [], girl: [] };
+    const obj = JSON.parse(raw);
+    if (!obj || typeof obj !== 'object') return { boy: [], girl: [] };
+    // Validate every entry — must be a small object with a data:image/ url
+    const validate = arr => Array.isArray(arr) ? arr.filter(e =>
+      e && typeof e.id === 'string' && e.id.length < 64 &&
+      typeof e.dataUrl === 'string' && e.dataUrl.startsWith('data:image/') &&
+      e.dataUrl.length < ADMIN_MAX_BYTES_TOTAL
+    ) : [];
+    return {
+      boy:  validate(obj.boy).slice(0, ADMIN_MAX_PER_BUCKET),
+      girl: validate(obj.girl).slice(0, ADMIN_MAX_PER_BUCKET)
+    };
+  } catch (e) { return { boy: [], girl: [] }; }
+}
+
+function saveAdminLibrary(lib) {
+  try {
+    localStorage.setItem(ADMIN_LS_KEY, JSON.stringify(lib));
+    return true;
+  } catch (e) {
+    toast("Couldn't save — storage might be full. Try removing some drawings.", 3500);
+    return false;
+  }
+}
+
+/* Where the admin modal currently shows entries. */
+let _adminBucket = 'boy';
+
+function openAdminModal() {
+  $('adminModal').style.display = 'flex';
+  renderAdminGrid();
+}
+function closeAdminModal() {
+  $('adminModal').style.display = 'none';
+}
+
+function renderAdminGrid() {
+  const lib = loadAdminLibrary();
+  const list = lib[_adminBucket] || [];
+  const grid = $('adminGrid');
+  grid.textContent = '';
+  $('adminCountLabel').textContent = list.length + ' saved';
+
+  if (list.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'admin-grid-empty';
+    empty.textContent = 'No drawings yet. Tap "Add Blank Drawing" to upload one.';
+    grid.appendChild(empty);
+    return;
+  }
+
+  list.forEach(entry => {
+    const card = document.createElement('div');
+    card.className = 'admin-card';
+    const img = document.createElement('img');
+    img.src = entry.dataUrl;
+    img.alt = '';
+    card.appendChild(img);
+    const del = document.createElement('button');
+    del.className = 'admin-card-del';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', 'Delete this drawing');
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!confirm('Remove this blank drawing?')) return;
+      const cur = loadAdminLibrary();
+      cur[_adminBucket] = cur[_adminBucket].filter(x => x.id !== entry.id);
+      saveAdminLibrary(cur);
+      renderAdminGrid();
+    });
+    card.appendChild(del);
+    grid.appendChild(card);
+  });
+}
+
+/* Same validation rules as the kid's upload — MIME, size, content. */
+function adminHandleFile(file) {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    toast('Only PNG, JPG, WebP, or GIF images please 🖼️', 3000);
+    return;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    toast('That image is too big! Max 8 MB 📏', 3000);
+    return;
+  }
+  if (file.size === 0) {
+    toast('That file looks empty 🤔', 2500);
+    return;
+  }
+
+  // Check total library size before reading
+  const cur = loadAdminLibrary();
+  if ((cur[_adminBucket] || []).length >= ADMIN_MAX_PER_BUCKET) {
+    toast('Maximum ' + ADMIN_MAX_PER_BUCKET + ' drawings per bucket', 3000);
+    return;
+  }
+
+  const r = new FileReader();
+  r.onerror = () => toast("Couldn't read that file 😢", 2500);
+  r.onload = () => {
+    const result = r.result;
+    if (typeof result !== 'string' || !result.startsWith('data:image/')) {
+      toast('That file is not a real image 🚫', 2500);
+      return;
+    }
+    // Append to bucket and save
+    const lib = loadAdminLibrary();
+    lib[_adminBucket] = lib[_adminBucket] || [];
+    lib[_adminBucket].push({
+      id: 'a' + Date.now() + '_' + Math.random().toString(36).slice(2, 8),
+      dataUrl: result
+    });
+    if (saveAdminLibrary(lib)) {
+      toast('Saved! ✨ Your kid will see this in the picker.', 2500);
+      renderAdminGrid();
+    }
+  };
+  r.readAsDataURL(file);
+}
+
+/* Wire up admin UI */
+$('adminGearBtn').addEventListener('click', openAdminModal);
+$('adminCloseBtn').addEventListener('click', closeAdminModal);
+document.querySelectorAll('.admin-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.admin-tab').forEach(t => t.classList.remove('selected'));
+    tab.classList.add('selected');
+    _adminBucket = tab.dataset.bucket;
+    renderAdminGrid();
+  });
+});
+$('adminUploadBtn').addEventListener('click', () => $('adminFileInput').click());
+$('adminFileInput').addEventListener('change', e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) adminHandleFile(f);
+});
 
 /* ---------- 19. PNG EXPORT ---------- */
 function downloadPNG() {
@@ -2263,10 +2609,6 @@ function spawnConfetti() {
 function openFilePicker() {
   $('fileInput').click();
 }
-/* Allowed image MIME types. SVG is excluded — SVGs can contain script tags
-   and event handlers. PNG/JPG/WebP/GIF are pure raster bitmaps and safe. */
-const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;  // 8 MB — plenty for a coloring outline
 
 $('fileInput').addEventListener('change', e => {
   const f = e.target.files[0];
@@ -2297,6 +2639,7 @@ $('fileInput').addEventListener('change', e => {
       toast('That file is not a real image 🚫', 2500);
       return;
     }
+    state.isFromAdminLibrary = false;   // kid-uploaded — normal save behavior
     loadImage(result);
   };
   r.readAsDataURL(f);
@@ -2376,9 +2719,40 @@ async function showSamplePicker() {
   const themeDefaults = THEME_DEFAULTS[state.theme] || THEME_DEFAULTS.girl;
 
   // Render drawings for a given pack key, or 'favorites' for the gender default,
-  // or 'all' for everything available.
+  // or 'all' for everything available, or 'mine' for admin-uploaded blanks.
   function renderPack(packKey) {
     grid.textContent = '';
+
+    // Admin-uploaded blank drawings for the current gender bucket
+    if (packKey === 'mine') {
+      const lib = loadAdminLibrary();
+      const list = lib[state.theme] || [];
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'admin-grid-empty';
+        empty.style.gridColumn = '1 / -1';
+        empty.textContent = 'No blank drawings here yet. A parent can add some via the ⚙️ icon on the start screen.';
+        grid.appendChild(empty);
+        return;
+      }
+      list.forEach(entry => {
+        const card = document.createElement('button');
+        card.className = 'sample-card';
+        const img = document.createElement('img');
+        img.src = entry.dataUrl;
+        img.alt = '';
+        img.style.cssText = 'width:100%;height:100%;object-fit:contain';
+        card.appendChild(img);
+        card.addEventListener('click', () => {
+          state.isFromAdminLibrary = true;   // never persist coloring on top
+          loadImage(entry.dataUrl);
+          overlay.remove();
+        });
+        grid.appendChild(card);
+      });
+      return;
+    }
+
     let keys;
     if (packKey === 'favorites') {
       keys = themeDefaults;
@@ -2395,13 +2769,14 @@ async function showSamplePicker() {
       // Inline our own SVG constants — these are trusted, hardcoded strings.
       card.innerHTML = svg;
       card.addEventListener('click', () => {
+        state.isFromAdminLibrary = false;   // built-in pack — normal save behavior
         const blob = new Blob([svg], { type: 'image/svg+xml' });
         loadImage(URL.createObjectURL(blob));
         overlay.remove();
       });
       grid.appendChild(card);
     });
-    // Admin uploads on "all" tab too
+    // Admin samples (from optional Google Sheet) on "all" tab too
     if (packKey === 'all' && adminSamples) {
       adminSamples
         .filter(s => s && s.url && isSafeImageUrl(s.url))
@@ -2446,17 +2821,25 @@ async function showSamplePicker() {
     return t;
   }
 
-  // "Favorites" first, then every themed pack, then "All"
+  // "Favorites" first, then "My Drawings" (admin uploads for this gender),
+  // then every themed pack, then "All".
   tabs.appendChild(makeTab('favorites', '⭐', 'Favorites'));
+  // Only show "My Drawings" if there are any for this gender
+  const adminLib = loadAdminLibrary();
+  const adminCount = (adminLib[state.theme] || []).length;
+  if (adminCount > 0) {
+    tabs.appendChild(makeTab('mine', '📁', 'My Drawings'));
+  }
   Object.keys(THEME_PACKS).forEach(k => {
     const p = THEME_PACKS[k];
     tabs.appendChild(makeTab(k, p.icon, p.name));
   });
   tabs.appendChild(makeTab('all', '🎨', 'All'));
 
-  // Start on favorites
-  tabs.querySelector('.cat-tab').classList.add('selected');
-  renderPack('favorites');
+  // Start on "My Drawings" if admin has uploaded any, else favorites
+  const startTab = adminCount > 0 ? tabs.querySelectorAll('.cat-tab')[1] : tabs.querySelector('.cat-tab');
+  startTab.classList.add('selected');
+  renderPack(adminCount > 0 ? 'mine' : 'favorites');
 
   cancelBtn.addEventListener('click', () => {
     overlay.remove();
